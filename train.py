@@ -15,13 +15,16 @@ from src.dataset import TARGET_CLASSES
 
 def parse_args():
     parser = argparse.ArgumentParser(description="Train FPN + EfficientNet-B4 for Infrastructure Defect Segmentation")
-    parser.add_argument("--epochs", type=int, default=10, help="Number of training epochs")
+    parser.add_argument("--epochs", type=int, default=5, help="Number of training epochs")
     parser.add_argument("--batch-size", type=int, default=4, help="Physical batch size per GPU step")
     parser.add_argument("--accum-steps", type=int, default=2, help="Gradient accumulation steps")
     parser.add_argument("--lr", type=float, default=3e-4, help="Learning rate")
     parser.add_argument("--img-size", type=int, default=512, help="Input resolution (height/width)")
     parser.add_argument("--device", type=str, default="cuda" if torch.cuda.is_available() else "cpu")
     parser.add_argument("--checkpoint-dir", type=str, default="checkpoints")
+    parser.add_argument("--checkpoint-name", type=str, default="fpn_efficientnet_b4_best.pth", help="Checkpoint filename")
+    parser.add_argument("--masks-root", type=str, default="data/masks", help="Masks root directory")
+    parser.add_argument("--ignore-index", type=int, default=255, help="Ignore index for loss computation")
     return parser.parse_args()
 
 def train_epoch(model, dataloader, criterion, optimizer, scaler, device, accum_steps):
@@ -81,9 +84,10 @@ def main():
 
     print(f"=== Starting Training (Device: {device}) ===")
     print(f"Params: Epochs={args.epochs}, Batch={args.batch_size}, LR={args.lr}, Res={args.img_size}x{args.img_size}")
+    print(f"Config: Masks={args.masks_root}, Checkpoint={args.checkpoint_name}, IgnoreIndex={args.ignore_index}")
 
-    train_ds = DACL10kDataset(split="train", image_size=(args.img_size, args.img_size), is_train=True)
-    val_ds = DACL10kDataset(split="validation", image_size=(args.img_size, args.img_size), is_train=False)
+    train_ds = DACL10kDataset(masks_root=args.masks_root, split="train", image_size=(args.img_size, args.img_size), is_train=True)
+    val_ds = DACL10kDataset(masks_root=args.masks_root, split="validation", image_size=(args.img_size, args.img_size), is_train=False)
 
     train_loader = DataLoader(train_ds, batch_size=args.batch_size, shuffle=True, num_workers=2, pin_memory=True)
     val_loader = DataLoader(val_ds, batch_size=args.batch_size, shuffle=False, num_workers=2, pin_memory=True)
@@ -91,11 +95,11 @@ def main():
     print(f"Dataset Loaded: Train={len(train_ds)} samples | Val={len(val_ds)} samples")
 
     model = DefectSegmentorFPN(num_classes=5).to(device)
-    criterion = CombinedFocalDiceLoss(num_classes=5).to(device)
+    criterion = CombinedFocalDiceLoss(num_classes=5, ignore_index=args.ignore_index).to(device)
     optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=1e-4)
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=args.epochs)
     scaler = torch.cuda.amp.GradScaler()
-    metrics_calc = SegmentationMetrics(num_classes=5)
+    metrics_calc = SegmentationMetrics(num_classes=5, ignore_index=args.ignore_index)
 
     best_miou = 0.0
 
@@ -117,7 +121,7 @@ def main():
         # Checkpoint saving
         if val_miou > best_miou:
             best_miou = val_miou
-            checkpoint_path = os.path.join(args.checkpoint_dir, "fpn_efficientnet_b4_best.pth")
+            checkpoint_path = os.path.join(args.checkpoint_dir, args.checkpoint_name)
             torch.save({
                 "epoch": epoch,
                 "model_state_dict": model.state_dict(),

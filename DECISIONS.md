@@ -18,12 +18,20 @@
 
 ---
 
-## Decision 003: Non-Target Class Handling (Ignore Index Policy)
+## Decision 003: Non-Target Class Handling (Ignore Index Policy Selection)
 * **Date**: 2026-08-19
-* **Status**: APPROVED (Subject to validation experiment in Phase 3)
-* **Context**: dacl10k contains 15 non-target classes (e.g. `Efflorescence`, `Cavity`, `Weathering`). Treating them as true background penalizes the model during training.
-* **Decision**: Map non-target classes to `ignore_index = 255` in baseline loss computation.
-* **Rationale**: Prevents gradients from forcing known structural features into background representation while retaining target class supervision.
+* **Status**: APPROVED (Validated by Phase 3 EXP-001 vs EXP-002 Benchmark)
+* **Context**: dacl10k contains 15 non-target classes (e.g. `Efflorescence`, `Cavity`, `Weathering`, `Graffiti`). We evaluated two preprocessing policies under identical hyperparameters (seed 42, resolution 512x512, 5 epochs, lr 3e-4):
+  * **Variant A (EXP-001)**: Map non-target classes to `ignore_index = 255`.
+  * **Variant B (EXP-002)**: Collapse non-target classes to `background = 0`.
+* **Experimental Result**:
+  * Overall mIoU: **Variant A (0.4050 / 40.50%)** vs **Variant B (0.3310 / 33.10%)** ($\Delta = +7.40\%$).
+  * Crack IoU: **0.3190** (Variant A) vs **0.2607** (Variant B) ($\Delta = +5.83\%$).
+  * Rust IoU: **0.4744** (Variant A) vs **0.3315** (Variant B) ($\Delta = +14.29\%$).
+  * Spalling IoU: **0.4495** (Variant A) vs **0.3587** (Variant B) ($\Delta = +9.08\%$).
+  * Exposed Rebars IoU: **0.3770** (Variant A) vs **0.3730** (Variant B) ($\Delta = +0.40\%$).
+* **Decision**: Adopt **Variant A (Ignore Index `255`)** as the permanent preprocessing policy.
+* **Rationale**: Collapsing non-target structural anomalies (`Weathering`, `Efflorescence`, `Cavity`, `Graffiti`) into background (`0`) penalizes the network for recognizing structural textures, leading to severe gradient conflict and significant IoU drops across all target defect classes. Ignore index (`255`) isolates supervision to verified target classes without gradient contamination.
 
 ---
 

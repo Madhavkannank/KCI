@@ -1,12 +1,42 @@
-# Experiment Log
+# Reproducible Experiment Log
 
-Every experiment performed in this project is logged here with exact identifiers, configurations, hardware parameters, and metrics.
+Every entry in this log contains full traceability fields matching exact code, configuration, hardware, commit hash, and ground-truth checkpoint measurements.
 
-## Registered Experiments
+---
 
-| Exp ID | Date | Commit | Model Baseline | Resolution | Loss / Policy | Target mIoU | Status |
-| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `EXP-000` | 2026-08-19 | initial | Data Pipeline Verification | N/A | Dataset Polygon Audit | N/A | COMPLETED |
-| `EXP-001` | 2026-08-19 | initial | FPN + EfficientNet-B4 | 512x512 | Focal+Dice (Ignore Index 255) | **0.4050** (Epoch 5) | COMPLETED |
-| `EXP-002` | Pending | TBD | FPN + EfficientNet-B4 | 512x512 | Focal+Dice (Collapsed BG) | TBD | PLANNED |
-| `EXP-003` | Pending | TBD | YOLO26-Seg | 640x640 | Speed/Deployment Track | TBD | OPTIONAL |
+## Experiment Record: EXP-001 (Primary Baseline - Ignore Index Policy)
+
+* **Experiment ID**: `EXP-001`
+* **Date / Time**: `2026-08-19 16:03:00 IST`
+* **Git Commit Hash**: `216d823248828d90b226191baeedeb626f6a38a2`
+* **Config File Path**: [`configs/fpn_efficientnet_b4.yaml`](file:///c:/Users/madha/OneDrive/Desktop/sih/configs/fpn_efficientnet_b4.yaml)
+* **Dataset & Version**: `dacl10k_v2_devphase` (derived 4-class target subset: Crack, Rust, Spalling, ExposedRebars; non-target mapped to `ignore_index = 255`)
+* **Model & Checkpoint**: FPN + EfficientNet-B4 (`checkpoints/fpn_efficientnet_b4_best.pth`, size: 226.96 MB)
+* **Random Seed**: `42`
+* **Hardware**: NVIDIA GeForce RTX 3050 6GB Laptop GPU
+* **Training Configuration**: Epochs: 5, Batch Size: 4 (Accum steps: 2, Effective Batch: 8), Res: 512x512, LR: 3e-4, Loss: Focal + Dice (ignore_index=255), AMP FP16.
+
+### Measured Ground-Truth Checkpoint Results (Validation Split - 975 Images)
+* **Final Saved Epoch**: `5`
+* **Best Validation mIoU**: **`0.4050`** (`0.40497795363187006`)
+* **Validation Loss**: `0.2208` (`0.22082412064354104`)
+* **Per-Class Metrics**:
+  * **Rust**: IoU = **`0.4744`** (`0.47444684446201807`), Precision = `0.6926`, Recall = `0.6010`
+  * **Spalling**: IoU = **`0.4495`** (`0.4494915754609053`), Precision = `0.7216`, Recall = `0.5438`
+  * **Exposed Rebars**: IoU = **`0.3770`** (`0.37698064771474826`), Precision = `0.5447`, Recall = `0.5504`
+  * **Crack**: IoU = **`0.3190`** (`0.3189927468898087`), Precision = `0.5311`, Recall = `0.4441`
+* **Mean Precision**: `0.6225` | **Mean Recall**: `0.5348`
+
+---
+
+## Experiment Record: EXP-002 (Phase 3 Policy Comparison - Background Collapse)
+
+* **Experiment ID**: `EXP-002`
+* **Date / Time**: `Pending Execution`
+* **Git Commit Hash**: `Pending`
+* **Config File Path**: `configs/fpn_efficientnet_b4_bg_collapse.yaml`
+* **Dataset & Version**: `dacl10k_v2_devphase` (derived 4-class target subset; non-target collapsed to `background = 0`)
+* **Model & Checkpoint**: FPN + EfficientNet-B4 (`checkpoints/fpn_efficientnet_b4_bg_collapse.pth`)
+* **Random Seed**: `42`
+* **Hardware**: NVIDIA GeForce RTX 3050 6GB Laptop GPU
+* **Training Configuration**: Epochs: 5, Batch Size: 4 (Accum steps: 2), Res: 512x512, LR: 3e-4, Loss: Focal + Dice (ignore_index=None).
