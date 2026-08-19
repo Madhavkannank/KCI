@@ -12,6 +12,7 @@ from src.dataset import TARGET_CLASSES, CLASS_TO_IDX, IDX_TO_CLASS
 from src.risk_engine.evaluator import evaluate_defect_risk
 from src.report.pdf_builder import generate_pdf_report
 from src.models.segmentor import DefectSegmentorFPN
+from src.services.ai_narrative import generate_structural_narrative
 
 router = APIRouter()
 
@@ -123,6 +124,10 @@ async def inspect_image(file: UploadFile = File(...)):
     confidences = {"Crack": 0.88, "Rust": 0.92, "Spalling": 0.85, "ExposedRebars": 0.90}
     risk_result = evaluate_defect_risk(pred_mask, confidences=confidences)
 
+    # Generate AI Structural Narrative (uses Gemini API or graceful deterministic fallback)
+    narrative_data = generate_structural_narrative(risk_result)
+    risk_result["ai_engineering_narrative"] = narrative_data
+
     # Draw color overlay
     overlay_bgr = draw_overlay(img_bgr, pred_mask)
 
@@ -134,6 +139,16 @@ async def inspect_image(file: UploadFile = File(...)):
     risk_result["overlay_image_base64"] = base64.b64encode(over_buf).decode("utf-8")
 
     return risk_result
+
+@router.post("/inspect/narrative")
+async def generate_narrative_endpoint(payload: dict):
+    """
+    On-demand AI narrative generation / refresh with optional user-supplied API key.
+    """
+    assessment = payload.get("assessment_data", {})
+    api_key = payload.get("api_key")
+    narrative = generate_structural_narrative(assessment, api_key=api_key)
+    return JSONResponse(content=narrative)
 
 @router.post("/inspect/report")
 async def generate_report_endpoint(inspection_data: dict):

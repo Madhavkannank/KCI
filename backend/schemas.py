@@ -25,6 +25,7 @@ class RiskAssessmentResponse(BaseModel):
     disclaimer: str
     overlay_image_base64: Optional[str] = None
     original_image_base64: Optional[str] = None
+    ai_engineering_narrative: Optional[Dict[str, Any]] = None
 
 class HealthResponse(BaseModel):
     status: str

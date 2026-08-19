@@ -4,6 +4,7 @@ import numpy as np
 from fastapi.testclient import TestClient
 
 from backend.main import app
+from src.services.ai_narrative import generate_structural_narrative, generate_deterministic_fallback
 
 client = TestClient(app)
 
@@ -29,6 +30,28 @@ def test_inspect_upload_endpoint():
     assert "overall_risk_score" in data
     assert "condition_state" in data
     assert "overlay_image_base64" in data
+    assert "ai_engineering_narrative" in data
+    assert "summary_narrative" in data["ai_engineering_narrative"]
+
+def test_ai_narrative_service_fallback():
+    mock_assessment = {
+        "condition_state": "CS4",
+        "condition_rating": "Severe",
+        "overall_risk_score": 85.5,
+        "co_occurrence_detected": True,
+        "compounding_factor": 1.20,
+        "total_defects_found": 2,
+        "defects": [
+            {"defect_type": "Spalling", "area_percentage": 15.0, "confidence": 0.88, "inspection_priority": 1},
+            {"defect_type": "ExposedRebars", "area_percentage": 2.5, "confidence": 0.92, "inspection_priority": 2},
+        ]
+    }
+    # Deterministic fallback test
+    fallback = generate_deterministic_fallback(mock_assessment)
+    assert "summary_narrative" in fallback
+    assert "spatial_trajectory" in fallback
+    assert "root_cause_hypothesis" in fallback
+    assert len(fallback["recommended_ndt"]) > 0
 
 def test_report_endpoint():
     img = np.zeros((100, 100, 3), dtype=np.uint8) + 128

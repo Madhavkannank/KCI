@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Upload, Download, Activity, ShieldAlert, Cpu, Eye, FileText, CheckCircle2, Layers, AlertTriangle } from 'lucide-react';
+import { Upload, Download, Activity, ShieldAlert, Cpu, Eye, FileText, CheckCircle2, AlertTriangle } from 'lucide-react';
 
 export default function App() {
   const [selectedFile, setSelectedFile] = useState(null);
@@ -17,7 +17,7 @@ export default function App() {
       .catch(err => console.log('Backend health check warning:', err));
   }, []);
 
-  // Handle File Upload
+  // Handle File Upload from User
   const handleFileChange = (e) => {
     const file = e.target.files[0];
     if (file) {
@@ -43,6 +43,7 @@ export default function App() {
       if (!res.ok) throw new Error('Inspection request failed.');
       const data = await res.json();
       setInspectionResult(data);
+      setViewMode('overlay');
     } catch (err) {
       alert('Error connecting to inspection service: ' + err.message);
     } finally {
@@ -89,86 +90,86 @@ export default function App() {
           </div>
           <div className="status-pill">
             <Activity size={14} />
-            <span>Baseline: FPN-EfficientNet-B4</span>
+            <span>FPN-EfficientNet-B4 (640x640)</span>
           </div>
           <div className="status-pill">
-            <div className={`status-dot ${healthStatus ? 'active' : ''}`} />
-            <span>{healthStatus?.status === 'online' ? 'API Ready' : 'Connecting...'}</span>
+            <div className={`status-dot ${healthStatus?.status === 'online' ? 'active' : ''}`} />
+            <span>{healthStatus?.status === 'online' ? 'API Ready (42.15% mIoU)' : 'Connecting...'}</span>
           </div>
         </div>
       </header>
 
-      {/* Main Dashboard Grid */}
-      <div className="dashboard-grid">
+      {/* Main Grid Content */}
+      <div className="main-content">
         {/* Left Control Panel */}
-        <aside className="panel">
+        <aside className="panel left">
           <div className="panel-title">
             <Upload size={16} />
-            <span>Inspection Source</span>
+            <span>Upload Inspection Image</span>
           </div>
 
-          <div className="card">
-            <label className="dropzone">
-              <input type="file" accept="image/*" onChange={handleFileChange} style={{ display: 'none' }} />
-              <Upload size={28} color="var(--accent-cyan)" />
-              <p>Drag & Drop Bridge Image<br /><span style={{ fontSize: '11px' }}>or click to browse</span></p>
-            </label>
-
-            <button 
-              className="btn-primary" 
-              onClick={runInspection} 
-              disabled={!selectedFile || loading}
-            >
-              {loading ? <Activity className="animate-spin" size={16} /> : <ShieldAlert size={16} />}
-              <span>{loading ? 'Analyzing Defect Segmentation...' : 'Analyze Image'}</span>
-            </button>
+          {/* Upload Dropzone */}
+          <div className="upload-box" onClick={() => document.getElementById('file-input').click()}>
+            <input 
+              id="file-input"
+              type="file" 
+              accept="image/*" 
+              onChange={handleFileChange}
+              style={{ display: 'none' }}
+            />
+            <Upload size={32} className="upload-icon" />
+            <p className="upload-text">
+              {selectedFile ? selectedFile.name : 'Select or drag & drop bridge image (JPG/PNG)'}
+            </p>
+            <span style={{ fontSize: '11px', color: 'var(--text-dim)' }}>
+              Evaluated at 640x640 multi-scale resolution
+            </span>
           </div>
 
-          {/* Class Legend */}
-          <div className="card">
-            <div className="panel-title" style={{ fontSize: '13px' }}>
-              <Layers size={14} />
-              <span>Target Defect Legend</span>
-            </div>
-            
-            <div className="class-filter-item">
-              <div className="class-badge">
-                <div className="color-indicator" style={{ background: 'var(--color-crack)' }} />
-                <span>Crack</span>
-              </div>
-              <span className="priority-rank">Severity 0.20</span>
-            </div>
+          {/* Action Button */}
+          <button 
+            className="btn-primary" 
+            onClick={runInspection} 
+            disabled={!selectedFile || loading}
+          >
+            {loading ? (
+              <div className="spinner" />
+            ) : (
+              <>
+                <Activity size={16} />
+                <span>Run Full Inspection</span>
+              </>
+            )}
+          </button>
 
-            <div className="class-filter-item">
-              <div className="class-badge">
-                <div className="color-indicator" style={{ background: 'var(--color-rust)' }} />
-                <span>Rust</span>
+          {/* Target Class Legend */}
+          <div className="legend-box">
+            <p className="legend-title">Target Defect Legend</p>
+            <div className="legend-items">
+              <div className="legend-item">
+                <div className="legend-color color-crack" />
+                <span>Crack (W=0.20)</span>
               </div>
-              <span className="priority-rank">Severity 0.15</span>
-            </div>
-
-            <div className="class-filter-item">
-              <div className="class-badge">
-                <div className="color-indicator" style={{ background: 'var(--color-spalling)' }} />
-                <span>Spalling</span>
+              <div className="legend-item">
+                <div className="legend-color color-rust" />
+                <span>Rust (W=0.15)</span>
               </div>
-              <span className="priority-rank">Severity 0.30</span>
-            </div>
-
-            <div className="class-filter-item">
-              <div className="class-badge">
-                <div className="color-indicator" style={{ background: 'var(--color-rebars)' }} />
-                <span>Exposed Rebars</span>
+              <div className="legend-item">
+                <div className="legend-color color-spalling" />
+                <span>Spalling (W=0.30)</span>
               </div>
-              <span className="priority-rank">Severity 0.35</span>
+              <div className="legend-item">
+                <div className="legend-color color-rebars" />
+                <span>Exposed Rebars (W=0.35)</span>
+              </div>
             </div>
           </div>
         </aside>
 
-        {/* Center Viewer */}
-        <main className="center-viewer">
+        {/* Center Visualizer Panel */}
+        <main className="image-viewer-container">
           {imagePreview ? (
-            <div className="canvas-container">
+            <div className="image-wrapper">
               <img 
                 src={
                   viewMode === 'overlay' && inspectionResult?.overlay_image_base64
@@ -176,6 +177,7 @@ export default function App() {
                     : imagePreview
                 } 
                 alt="Bridge Inspection" 
+                className="preview-image"
               />
             </div>
           ) : (
@@ -218,7 +220,7 @@ export default function App() {
                 <div className="risk-score-display">
                   <div>
                     <p style={{ fontSize: '11px', color: 'var(--text-muted)' }}>DEFECT RISK SCORE</p>
-                    <div className="risk-number" style={{ color: inspectionResult.overall_risk_score > 45 ? 'var(--cs4-severe)' : 'var(--cs1-good)' }}>
+                    <div className="risk-number" style={{ color: inspectionResult.overall_risk_score >= 45 ? 'var(--cs4-severe)' : 'var(--cs1-good)' }}>
                       {inspectionResult.overall_risk_score}
                     </div>
                   </div>
@@ -229,9 +231,9 @@ export default function App() {
                 </div>
 
                 {inspectionResult.co_occurrence_detected && (
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px', color: 'var(--cs3-poor)' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px', color: 'var(--cs3-poor)', marginTop: '8px', padding: '6px 8px', background: 'rgba(255, 159, 10, 0.1)', borderRadius: '6px', border: '1px solid rgba(255, 159, 10, 0.2)' }}>
                     <AlertTriangle size={14} />
-                    <span>Compounding Defects Active (1.20x multiplier)</span>
+                    <span>Compounding Co-occurrence Active (1.20x)</span>
                   </div>
                 )}
               </div>
