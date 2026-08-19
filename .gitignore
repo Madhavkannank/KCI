@@ -1,0 +1,11 @@
+data/
+checkpoints/
+node_modules/
+dist/
+__pycache__/
+*.pyc
+*.npz
+*.png
+*.jpg
+*.pdf
+.env

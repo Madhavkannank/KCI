@@ -1,0 +1,34 @@
+from pydantic import BaseModel
+from typing import List, Dict, Any, Optional
+
+class DefectItem(BaseModel):
+    defect_type: str
+    area_pixels: int
+    area_percentage: float
+    confidence: float
+    severity_weight: float
+    bounding_box: Dict[str, int]
+    centroid: Dict[str, float]
+    risk_score: float
+    inspection_priority: int
+    priority_rationale: str
+
+class RiskAssessmentResponse(BaseModel):
+    overall_risk_score: float
+    condition_state: str
+    condition_rating: str
+    priority_level: str
+    co_occurrence_detected: bool
+    compounding_factor: float
+    total_defects_found: int
+    defects: List[DefectItem]
+    disclaimer: str
+    overlay_image_base64: Optional[str] = None
+    original_image_base64: Optional[str] = None
+
+class HealthResponse(BaseModel):
+    status: str
+    gpu_available: bool
+    gpu_name: Optional[str] = None
+    pytorch_version: str
+    model_loaded: bool
