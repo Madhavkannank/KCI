@@ -1,0 +1,36 @@
+experiment:
+  id: EXP-004
+  name: FPN_EfficientNet-B4_Res640
+  seed: 42
+
+dataset:
+  name: dacl10k_v2_devphase
+  version: v2
+  target_classes:
+    - Crack
+    - Rust
+    - Spalling
+    - ExposedRebars
+  ignore_nontarget: true
+  ignore_index: 255
+
+model:
+  architecture: FPN
+  encoder: efficientnet-b4
+  encoder_weights: imagenet
+  in_channels: 3
+  num_classes: 5
+
+training:
+  epochs: 5
+  batch_size: 4
+  accum_steps: 2
+  learning_rate: 0.0003
+  image_size: [640, 640]
+  optimizer: AdamW
+  scheduler: CosineAnnealingLR
+  mixed_precision: true
+
+hardware:
+  gpu: NVIDIA GeForce RTX 3050 6GB Laptop GPU
+  vram: 6GB

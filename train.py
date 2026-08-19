@@ -102,6 +102,8 @@ def main():
     metrics_calc = SegmentationMetrics(num_classes=5, ignore_index=args.ignore_index)
 
     best_miou = 0.0
+    if torch.cuda.is_available():
+        torch.cuda.reset_peak_memory_stats(device)
 
     for epoch in range(1, args.epochs + 1):
         print(f"\n--- Epoch {epoch}/{args.epochs} ---")
@@ -113,8 +115,10 @@ def main():
 
         elapsed = time.time() - start_time
         val_miou = val_metrics["mIoU"]
+        run_peak_vram_mb = (torch.cuda.max_memory_allocated(device) / (1024 * 1024)) if torch.cuda.is_available() else 0.0
+        run_peak_vram_gb = run_peak_vram_mb / 1024.0
 
-        print(f"Epoch {epoch} finished in {elapsed:.1f}s | Train Loss: {train_loss:.4f} | Val Loss: {val_metrics['val_loss']:.4f} | Val mIoU: {val_miou:.4f}")
+        print(f"Epoch {epoch} finished in {elapsed:.1f}s | Run Peak VRAM: {run_peak_vram_gb:.2f} GB ({run_peak_vram_mb:.1f} MB) | Train Loss: {train_loss:.4f} | Val Loss: {val_metrics['val_loss']:.4f} | Val mIoU: {val_miou:.4f}")
         for cls_name in TARGET_CLASSES:
             print(f"  {cls_name:15s}: IoU={val_metrics[f'{cls_name}_IoU']:.4f} | Prec={val_metrics[f'{cls_name}_Precision']:.4f} | Rec={val_metrics[f'{cls_name}_Recall']:.4f}")
 
@@ -127,7 +131,8 @@ def main():
                 "model_state_dict": model.state_dict(),
                 "optimizer_state_dict": optimizer.state_dict(),
                 "best_miou": best_miou,
-                "val_metrics": val_metrics
+                "val_metrics": val_metrics,
+                "peak_vram_gb": run_peak_vram_gb
             }, checkpoint_path)
             print(f"[Checkpoint] Saved new best model (mIoU: {best_miou:.4f}) to {checkpoint_path}")
 
