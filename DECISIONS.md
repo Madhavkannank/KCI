@@ -40,3 +40,24 @@
 * **Status**: APPROVED
 * **Context**: Risk scoring must be transparent, explainable, and reproducible for engineering audits.
 * **Decision**: Risk scoring is executed by a deterministic mathematical rule engine based on defect area, class severity weights, and compounding co-occurrence multipliers. External LLMs/APIs are excluded from core evaluation.
+
+---
+
+## Decision 005: Input Resolution Selection (512×512 vs 640×640 Resolution Scaling)
+* **Date**: 2026-08-19
+* **Status**: APPROVED (Validated by Phase 6 EXP-001 vs EXP-004 Benchmark)
+* **Context**: Evaluated input image resolution trade-off between standard 512×512 and 640×640 on the FPN + EfficientNet-B4 baseline under otherwise identical hyperparameters (seed 42, 5 epochs, lr 3e-4, batch 4, accum 2, ignore_index 255):
+  * **512×512 (EXP-001)**: Baseline resolution.
+  * **640×640 (EXP-004)**: High-resolution spatial scaling track.
+* **Measured Ground-Truth Experimental Results**:
+  * Overall mIoU: **0.4215 (42.15%)** at 640×640 vs **0.4050 (40.50%)** at 512×512 ($\Delta = +1.65\%$, +4.07% relative gain).
+  * Crack IoU: **0.3458** (640×640) vs **0.3190** (512×512) ($\Delta = +2.68\%$, +8.39% relative gain; Crack Precision improved from 53.11% to 59.36%).
+  * Rust IoU: **0.4886** (640×640) vs **0.4744** (512×512) ($\Delta = +1.41\%$).
+  * Spalling IoU: **0.4648** (640×640) vs **0.4495** (512×512) ($\Delta = +1.53\%$).
+  * Exposed Rebars IoU: **0.3869** (640×640) vs **0.3770** (512×512) ($\Delta = +1.00\%$; Rebar Recall jumped from 55.04% to 62.37%).
+  * Validation Loss: **0.2111** (640×640) vs **0.2208** (512×512).
+* **Hardware Footprint & Resource Trade-Off**:
+  * **Peak VRAM**: **4.70 GB** at 640×640 (78.3% of 6GB RTX 3050) vs **3.12 GB** at 512×512 (52.0% of 6GB) ($\Delta = +1.58\text{ GB}$, +50.6% memory overhead).
+  * **Training Throughput**: **~2.21 batches/sec** (~14.1 min/epoch) at 640×640 vs **~3.35 batches/sec** (~10.1 min/epoch) at 512×512 (-34.0% throughput penalty).
+* **Decision**: Adopt **640×640 resolution (`checkpoints/fpn_efficientnet_b4_res640_best.pth`)** as the primary production model resolution.
+* **Rationale**: The +1.65% overall mIoU gain and particularly the substantial +2.68% IoU / +6.25% precision jump on thin cracks (`Crack` being the most structurally critical and fine-grained defect) strongly justifies the +1.58 GB VRAM overhead and 34% training throughput reduction, while remaining comfortably within the 6.0 GB physical VRAM limit of the development GPU.

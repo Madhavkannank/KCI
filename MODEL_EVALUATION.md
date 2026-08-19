@@ -4,39 +4,38 @@ This document records per-class segmentation metrics, inference latency, memory 
 
 ---
 
-## Phase 3 Policy Comparison Benchmark (Validation Split - 975 Images)
+## 5-Epoch Benchmark Comparison Matrix (Validation Split - 975 Images)
 
-| Exp ID | Preprocessing Policy | Input Res | Overall mIoU | Crack IoU | Rust IoU | Spalling IoU | ExposedRebars IoU | Latency (ms) | Peak VRAM | Status |
+| Exp ID | Preprocessing Policy | Input Res | Overall mIoU | Crack IoU | Rust IoU | Spalling IoU | ExposedRebars IoU | Peak VRAM | Training Throughput | Status |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **EXP-001** | **Ignore Index (`255`)** | 512x512 | **0.4050** | **0.3190** | **0.4744** | **0.4495** | **0.3770** | ~14.2 ms | 3.2 GB | **SELECTED** |
-| **EXP-002** | Background Collapse (`0`) | 512x512 | 0.3310 | 0.2607 | 0.3315 | 0.3587 | 0.3730 | ~14.2 ms | 3.2 GB | REJECTED |
+| **EXP-001** | Ignore Index (`255`) | 512x512 | **0.4050** | 0.3190 | 0.4744 | 0.4495 | 0.3770 | **3.12 GB** | **~3.35 b/s** | Baseline |
+| **EXP-002** | Background Collapse (`0`) | 512x512 | 0.3310 | 0.2607 | 0.3315 | 0.3587 | 0.3730 | 3.12 GB | ~3.35 b/s | Rejected (Policy) |
+| **EXP-004** | **Ignore Index (`255`)** | **640x640** | **`0.4215`** | **`0.3458`** | **`0.4886`** | **`0.4648`** | **`0.3869`** | **4.70 GB** | ~2.21 b/s | **SELECTED (Best Model)** |
 
 ---
 
-## Side-by-Side Impact Analysis (EXP-001 vs EXP-002)
+## Resolution Trade-Off Analysis: EXP-001 (512×512) vs EXP-004 (640×640)
 
-| Target Defect Class | EXP-001 (Ignore Index) | EXP-002 (Collapse BG) | Absolute Variance ($\Delta$) | Observations |
+| Metric / Parameter | EXP-001 (512×512) | EXP-004 (640×640) | Absolute Delta ($\Delta$) | Engineering Trade-Off Analysis |
 | :--- | :--- | :--- | :--- | :--- |
-| **Overall mIoU** | **0.4050** | 0.3310 | **+7.40%** | Ignore Index policy significantly outperforms Background Collapse. |
-| **Rust** | **0.4744** | 0.3315 | **+14.29%** | Massive drop under background collapse due to gradient conflict with weathering. |
-| **Spalling** | **0.4495** | 0.3587 | **+9.08%** | Severe drop under background collapse due to cavity/formwork background confusion. |
-| **Crack** | **0.3190** | 0.2607 | **+5.83%** | Crack IoU degrades under background collapse as fine lines get penalized as background. |
-| **Exposed Rebars** | **0.3770** | 0.3730 | **+0.40%** | Rebar performance remains stable due to distinct metallic visual contrast. |
+| **Overall mIoU** | `0.4050` (40.50%) | **`0.4215`** (42.15%) | **`+1.65%`** | **Solid accuracy gain across all 4 defect classes.** |
+| **Crack IoU** | `0.3190` (31.90%) | **`0.3458`** (34.58%) | **`+2.68%`** | Largest relative gain (+8.39%); thin cracks benefit strongly from finer spatial sampling. |
+| **Rust IoU** | `0.4744` (47.44%) | **`0.4886`** (48.86%) | **`+1.41%`** | Improved rust boundary delineation. |
+| **Spalling IoU** | `0.4495` (44.95%) | **`0.4648`** (46.48%) | **`+1.53%`** | Better concrete edge delineation and cavity separation. |
+| **Exposed Rebars IoU** | `0.3770` (37.70%) | **`0.3869`** (38.69%) | **`+1.00%`** | Rebar recall jumped from `55.04%` to `62.37%` (+7.33%). |
+| **Peak GPU VRAM** | **`3.12 GB`** (52.0% of 6GB) | **`4.70 GB`** (78.3% of 6GB) | **`+1.58 GB`** (+50.6% VRAM) | Higher memory footprint, but fits safely within 6GB hardware limit without OOM. |
+| **Training Speed** | **`~3.35 batches/sec`** (~10 min/ep) | `~2.21 batches/sec` (~14 min/ep) | **`-34.0%` speed penalty** | Acceptable trade-off for +1.65% mIoU accuracy gain. |
 
 ---
 
-## Metric Precision Details (Ground Truth Checkpoints)
+## Metric Precision Details (Ground Truth Checkpoints via `torch.load`)
 
-### EXP-001 (`checkpoints/fpn_efficientnet_b4_best.pth`)
-* **mIoU**: `0.40497795363187006` (~0.4050)
-* **Crack**: IoU `0.3190` | Precision `0.5311` | Recall `0.4441`
-* **Rust**: IoU `0.4744` | Precision `0.6926` | Recall `0.6010`
-* **Spalling**: IoU `0.4495` | Precision `0.7216` | Recall `0.5438`
-* **ExposedRebars**: IoU `0.3770` | Precision `0.5447` | Recall `0.5504`
-
-### EXP-002 (`checkpoints/fpn_efficientnet_b4_bg_collapse.pth`)
-* **mIoU**: `0.3310118591873204` (~0.3310)
-* **Crack**: IoU `0.2607` | Precision `0.4536` | Recall `0.3800`
-* **Rust**: IoU `0.3315` | Precision `0.6979` | Recall `0.3870`
-* **Spalling**: IoU `0.3587` | Precision `0.6783` | Recall `0.4322`
-* **ExposedRebars**: IoU `0.3730` | Precision `0.5314` | Recall `0.5557`
+### EXP-004 (`checkpoints/fpn_efficientnet_b4_res640_best.pth`)
+* **mIoU**: `0.4215172940327325` (~`0.4215` / **42.15%**)
+* **Crack**: IoU `0.3458` | Precision `0.5936` | Recall `0.4530`
+* **Rust**: IoU `0.4886` | Precision `0.6822` | Recall `0.6325`
+* **Spalling**: IoU `0.4648` | Precision `0.6941` | Recall `0.5846`
+* **ExposedRebars**: IoU `0.3869` | Precision `0.5048` | Recall `0.6237`
+* **Mean Precision**: `0.6187` | **Mean Recall**: `0.5734`
+* **Validation Loss**: `0.2111`
+* **Peak VRAM**: `4.6951 GB` (~`4.70 GB`)

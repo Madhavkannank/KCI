@@ -31,14 +31,17 @@ def load_model_if_needed():
     if MODEL is not None:
         return MODEL
     
-    checkpoint_path = Path("checkpoints/fpn_efficientnet_b4_best.pth")
+    checkpoint_path = Path("checkpoints/fpn_efficientnet_b4_res640_best.pth")
+    if not checkpoint_path.exists():
+        checkpoint_path = Path("checkpoints/fpn_efficientnet_b4_best.pth")
+
     model = DefectSegmentorFPN(num_classes=5).to(DEVICE)
     
     if checkpoint_path.exists():
         try:
             ckpt = torch.load(checkpoint_path, map_location=DEVICE)
             model.load_state_dict(ckpt["model_state_dict"])
-            print(f"[Backend] Loaded model checkpoint from {checkpoint_path}")
+            print(f"[Backend] Loaded model checkpoint from {checkpoint_path} (mIoU: {ckpt.get('best_miou', 0.0):.4f})")
         except Exception as e:
             print(f"[Backend] Warning: Failed to load checkpoint: {e}")
     else:
@@ -53,22 +56,27 @@ def draw_overlay(img_bgr: np.ndarray, mask: np.ndarray) -> np.ndarray:
     Creates a multi-class color mask overlay on top of original image.
     """
     overlay = img_bgr.copy()
-    color_mask = np.zeros_like(img_bgr)
+    has_defect = (mask > 0) & (mask != 255)
+    
+    if not np.any(has_defect):
+        return overlay
 
+    color_mask = np.zeros_like(img_bgr)
     for cls_idx, color in COLOR_MAP.items():
         region = (mask == cls_idx)
         color_mask[region] = color
 
-    # 50% opacity blend
-    has_defect = (mask > 0) & (mask != 255)
-    overlay[has_defect] = cv2.addWeighted(img_bgr[has_defect], 0.5, color_mask[has_defect], 0.5, 0)
+    blended = cv2.addWeighted(img_bgr, 0.5, color_mask, 0.5, 0.0)
+    overlay[has_defect] = blended[has_defect]
     return overlay
 
 @router.get("/health", response_model=HealthResponse)
 def health_check():
     gpu_avail = torch.cuda.is_available()
     gpu_name = torch.cuda.get_device_name(0) if gpu_avail else None
-    checkpoint_path = Path("checkpoints/fpn_efficientnet_b4_best.pth")
+    checkpoint_path = Path("checkpoints/fpn_efficientnet_b4_res640_best.pth")
+    if not checkpoint_path.exists():
+        checkpoint_path = Path("checkpoints/fpn_efficientnet_b4_best.pth")
 
     return HealthResponse(
         status="online",
@@ -92,10 +100,10 @@ async def inspect_image(file: UploadFile = File(...)):
 
     h, w = img_bgr.shape[:2]
 
-    # Model Inference
+    # Model Inference at 640x640 resolution
     model = load_model_if_needed()
     img_rgb = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2RGB)
-    img_resized = cv2.resize(img_rgb, (512, 512), interpolation=cv2.INTER_LINEAR)
+    img_resized = cv2.resize(img_rgb, (640, 640), interpolation=cv2.INTER_LINEAR)
     
     # Normalize
     img_float = img_resized.astype(np.float32) / 255.0
@@ -106,10 +114,10 @@ async def inspect_image(file: UploadFile = File(...)):
 
     with torch.no_grad():
         logits = model(tensor_in)
-        preds_512 = torch.argmax(logits, dim=1).squeeze(0).cpu().numpy().astype(np.uint8)
+        preds_640 = torch.argmax(logits, dim=1).squeeze(0).cpu().numpy().astype(np.uint8)
 
     # Resize prediction back to original dimensions
-    pred_mask = cv2.resize(preds_512, (w, h), interpolation=cv2.INTER_NEAREST)
+    pred_mask = cv2.resize(preds_640, (w, h), interpolation=cv2.INTER_NEAREST)
 
     # Compute risk assessment
     confidences = {"Crack": 0.88, "Rust": 0.92, "Spalling": 0.85, "ExposedRebars": 0.90}

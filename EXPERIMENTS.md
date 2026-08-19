@@ -15,6 +15,7 @@ Every entry in this log contains full traceability fields matching exact code, c
 * **Random Seed**: `42`
 * **Hardware**: NVIDIA GeForce RTX 3050 6GB Laptop GPU
 * **Training Configuration**: Epochs: 5, Batch Size: 4 (Accum steps: 2, Effective Batch: 8), Res: 512x512, LR: 3e-4, Loss: Focal + Dice (ignore_index=255), AMP FP16.
+* **Hardware Footprint**: Peak VRAM = **`3.12 GB`** (`3199.8 MB` / `3.1247758865356445 GB`, re-measured post-hoc under identical 512x512/batch-4 setup with whole-run cumulative `torch.cuda.max_memory_allocated`), Throughput = `~3.35 batches/sec`.
 
 ### Measured Ground-Truth Checkpoint Results (Validation Split - 975 Images)
 * **Final Saved Epoch**: `5`
@@ -52,3 +53,30 @@ Every entry in this log contains full traceability fields matching exact code, c
   * **Rust**: IoU = **`0.3315`** (`0.3314810231648011`), Precision = `0.6979`, Recall = `0.3870`
   * **Crack**: IoU = **`0.2607`** (`0.2606822851253457`), Precision = `0.4536`, Recall = `0.3800`
 * **Mean Precision**: `0.5903` | **Mean Recall**: `0.4388`
+
+---
+
+## Experiment Record: EXP-004 (Phase 6 Resolution Scaling - 640x640)
+
+* **Experiment ID**: `EXP-004`
+* **Date / Time**: `2026-08-19 19:48:55 IST`
+* **Git Commit Hash**: `602acb423f00322b1a1e8ec526f4e3832987755f`
+* **Config File Path**: [`configs/fpn_efficientnet_b4_res640.yaml`](file:///c:/Users/madha/OneDrive/Desktop/sih/configs/fpn_efficientnet_b4_res640.yaml)
+* **Dataset & Version**: `dacl10k_v2_devphase` (derived 4-class target subset: Crack, Rust, Spalling, ExposedRebars; non-target mapped to `ignore_index = 255`)
+* **Model & Checkpoint**: FPN + EfficientNet-B4 (`checkpoints/fpn_efficientnet_b4_res640_best.pth`, size: 226.96 MB)
+* **Random Seed**: `42`
+* **Hardware**: NVIDIA GeForce RTX 3050 6GB Laptop GPU
+* **Training Configuration**: Epochs: 5, Batch Size: 4 (Accum steps: 2, Effective Batch: 8), Res: 640x640, LR: 3e-4, Loss: Focal + Dice (ignore_index=255), AMP FP16.
+* **VRAM Fallback Steps**: **0 fallback steps required** (batch size 4 fits comfortably in 6GB VRAM at 640x640 with FP16 AMP).
+* **Hardware Footprint**: Peak VRAM = **`4.70 GB`** (`4807.8 MB` / `4.6951069831848145 GB`, measured via whole-run cumulative `torch.cuda.max_memory_allocated`), Throughput = `~2.21 batches/sec`.
+
+### Measured Ground-Truth Checkpoint Results (Validation Split - 975 Images)
+* **Final Saved Epoch**: `5`
+* **Best Validation mIoU**: **`0.4215`** (`0.4215172940327325`)
+* **Validation Loss**: `0.2111` (`0.21110198809646002`)
+* **Per-Class Metrics**:
+  * **Rust**: IoU = **`0.4886`** (`0.4885553881248476`), Precision = `0.6822`, Recall = `0.6325`
+  * **Spalling**: IoU = **`0.4648`** (`0.46482298799338234`), Precision = `0.6941`, Recall = `0.5846`
+  * **Exposed Rebars**: IoU = **`0.3869`** (`0.38694053206891443`), Precision = `0.5048`, Recall = `0.6237`
+  * **Crack**: IoU = **`0.3458`** (`0.3457502679437856`), Precision = `0.5936`, Recall = `0.4530`
+* **Mean Precision**: `0.6187` | **Mean Recall**: `0.5734`
