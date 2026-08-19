@@ -1,10 +1,10 @@
 """
 AI Structural Narrative & Engineering Insights Service
 Provides grounded engineering commentary, spatial trajectory analysis,
-root-cause degradation hypotheses, and recommended Non-Destructive Testing (NDT)
+probable root-cause degradation hypotheses, and suggested human follow-up procedures
 based on structured computer vision and deterministic risk assessment outputs.
 
-Supports Google Gemini API with seamless deterministic offline fallback.
+Supports Google Gemini API (gemini-3.6-flash / gemini-flash-latest) with seamless deterministic offline fallback.
 """
 
 import os
@@ -23,44 +23,53 @@ def generate_deterministic_fallback(assessment: Dict[str, Any]) -> Dict[str, Any
     score = assessment.get("overall_risk_score", 0.0)
     co_occur = assessment.get("co_occurrence_detected", False)
     defects = assessment.get("defects", [])
+    total_regions = assessment.get("total_defects_found", len(defects))
 
     defect_types = list(set(d.get("defect_type") for d in defects))
-    defect_summary = ", ".join(defect_types) if defect_types else "No active defects"
+    defect_summary = ", ".join(defect_types) if defect_types else "No active defect regions"
 
     # Rule-based narrative
     if cs in ["CS4", "CS3"]:
         summary = (
-            f"Structure exhibits critical deterioration rated at {cs} ({rating}) with a composite risk score of "
-            f"{score:.1f}/100. Key observed anomalies include {defect_summary} covering significant load-bearing surface area."
+            f"Preliminary automated visual inspection identified {total_regions} defect regions covering key structural surface areas. "
+            f"The element is evaluated at Prototype Condition State {cs} ({rating}) with an overall calculated risk score of {score:.1f}/100, "
+            f"primarily driven by {defect_summary}."
         )
         if co_occur:
             trajectory = (
-                "Multiple interacting defects detected in close proximity. Co-existence of concrete spalling "
-                "and exposed reinforcement accelerates structural cross-sectional loss and active corrosion propagation."
+                f"Multi-defect co-occurrence is active (1.20x compounding multiplier). Spatial clustering indicates that concrete spalling "
+                f"regions are in close proximity to exposed reinforcing steel and active surface corrosion."
             )
         else:
-            trajectory = "Defect clusters show localized concentration requiring immediate physical delimitation."
+            trajectory = "Detected defect regions show localized concentration requiring focused physical examination."
         
-        root_cause = "Advanced concrete cover delamination driven by rebar corrosion expansion, carbonation, or moisture ingress."
-        ndt = ["Ultrasonic Pulse Velocity (UPV)", "Rebound Hammer Testing (IS 13311)", "Cover Meter Survey", "Half-Cell Potential Measurement"]
+        root_cause = (
+            "Probable Degradation Hypothesis: Visual evidence suggests concrete cover delamination, likely initiated by rebar corrosion "
+            "expansion, moisture ingress, or advancing carbonation. In-situ core sampling and chemical testing required to confirm."
+        )
+        follow_up = "Prioritize for prompt physical inspection by a qualified structural engineer. Delimit hollow/delaminated concrete areas."
+        ndt = ["Ultrasonic Pulse Velocity (UPV) testing", "Rebound Hammer Survey (IS 13311 / ASTM C805)", "Cover Meter / GPR Rebar Depth Survey", "Half-Cell Corrosion Potential Measurement (ASTM C876)"]
     elif cs == "CS2":
         summary = (
-            f"Structure is in {cs} ({rating}) condition with an overall risk score of {score:.1f}/100. "
-            f"Surface deterioration includes {defect_summary} indicating early-stage weathering."
+            f"Preliminary visual screening identified {total_regions} minor defect regions. Evaluated at Prototype Condition State {cs} ({rating}) "
+            f"with an overall calculated risk score of {score:.1f}/100, exhibiting early-stage surface anomalies ({defect_summary})."
         )
-        trajectory = "Defects appear largely surface-level; monitoring recommended to verify if hairline cracks propagate toward joints."
-        root_cause = "Early shrinkage cracking, atmospheric carbonation, or minor surface moisture staining."
+        trajectory = "Detected anomalies appear largely superficial; spatial distribution indicates isolated weathering without extensive interconnectivity."
+        root_cause = "Probable Degradation Hypothesis: Early atmospheric weathering, minor shrinkage micro-cracking, or superficial moisture stains."
+        follow_up = "Schedule routine periodic visual monitoring. Install crack width monitor gauges if active propagation is suspected."
         ndt = ["Visual Monitoring & Crack Width Gauge", "Phenolphthalein Carbonation Depth Test"]
     else:
-        summary = f"Structure is in {cs} ({rating}) condition with low risk score ({score:.1f}/100). No significant structural degradation detected."
-        trajectory = "Sound structural surface with no observable propagation pathways."
-        root_cause = "Routine environmental exposure without active structural distress."
+        summary = f"Preliminary visual screening evaluated the element at {cs} ({rating}) with a low risk score ({score:.1f}/100). No significant structural degradation detected."
+        trajectory = "Sound structural surface with no observable propagation pathways or interconnected defect clusters."
+        root_cause = "Probable Degradation Hypothesis: Nominal surface aging consistent with routine environmental exposure."
+        follow_up = "Continue standard periodic inspection cycle in accordance with bridge maintenance guidelines."
         ndt = ["Routine Scheduled Visual Inspection"]
 
     return {
         "summary_narrative": summary,
         "spatial_trajectory": trajectory,
         "root_cause_hypothesis": root_cause,
+        "suggested_follow_up": follow_up,
         "recommended_ndt": ndt,
         "source": "deterministic_rule_engine",
         "model_used": "Deterministic Rule Baseline"
@@ -71,7 +80,7 @@ def generate_structural_narrative(
     api_key: Optional[str] = None
 ) -> Dict[str, Any]:
     """
-    Generates AI engineering commentary using Gemini API if key is available,
+    Generates grounded AI engineering commentary using Gemini API if key is available,
     otherwise returns deterministic fallback.
     """
     active_key = api_key or os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
@@ -83,7 +92,7 @@ def generate_structural_narrative(
         import google.generativeai as genai
         genai.configure(api_key=active_key)
         
-        # Prepare structured data payload for grounding
+        # Prepare structured data payload for strict grounding
         payload = {
             "overall_condition_state": assessment.get("condition_state"),
             "condition_rating": assessment.get("condition_rating"),
@@ -92,52 +101,54 @@ def generate_structural_narrative(
             "co_occurrence_detected": assessment.get("co_occurrence_detected"),
             "compounding_factor": assessment.get("compounding_factor"),
             "total_defects_found": assessment.get("total_defects_found"),
-            "defects_summary": [
+            "top_defects": [
                 {
                     "rank": d.get("inspection_priority"),
                     "type": d.get("defect_type"),
                     "area_pct": d.get("area_percentage"),
                     "centroid": d.get("centroid"),
                     "bbox": d.get("bounding_box"),
-                    "confidence": d.get("confidence")
+                    "confidence": d.get("confidence"),
+                    "risk_score": d.get("risk_score")
                 }
-                for d in assessment.get("defects", [])[:8]
+                for d in assessment.get("defects", [])[:10]
             ]
         }
 
         system_instruction = (
-            "You are a licensed Senior Bridge & Structural Inspection AI Assistant. "
-            "Analyze the provided quantitative computer vision defect metrics. "
-            "Provide an objective, highly technical engineering assessment. "
-            "Rules:\n"
-            "1. Ground all commentary STRICTLY in the provided geometry and defect types. Do NOT invent new defects.\n"
-            "2. Explain spatial trajectories (e.g. how cracks or spalls relate spatially by centroid coordinates).\n"
-            "3. Provide probable civil engineering root-cause hypotheses.\n"
-            "4. Recommend standard civil Non-Destructive Testing (NDT) methods.\n"
+            "You are an AI-assisted Senior Bridge Inspection Reporting Assistant for the SIH 2026 prototype (Problem T8-P4). "
+            "Analyze the provided structured computer vision and deterministic risk assessment output. "
+            "Generate an objective, highly technical, and professional engineering report narrative.\n\n"
+            "STRICT GROUNDING & REPUTATION RULES:\n"
+            "1. Ground all commentary strictly in the provided measured defect classes, centroids, and area percentages. Do NOT invent new defect types or fictional coordinates.\n"
+            "2. Clarify that this is a 'Prototype Condition Assessment' and NOT a certified engineering rating.\n"
+            "3. Present degradation mechanisms as 'Probable Hypotheses / Interpretations for Human Inspector Review', not confirmed facts.\n"
+            "4. Frame NDT and maintenance items as 'Suggested Human Follow-Up', not automated prescriptions.\n"
             "5. Return ONLY a valid JSON object matching this schema:\n"
             "{\n"
-            '  "summary_narrative": "string (2-3 concise engineering sentences)",\n'
-            '  "spatial_trajectory": "string (spatial relationship between centroids and defect spread)",\n'
-            '  "root_cause_hypothesis": "string (degradation mechanism e.g. chloride attack, shear stress, cover loss)",\n'
+            '  "summary_narrative": "string (2-3 concise, professional sentences summarizing measured findings and calculated risk score)",\n'
+            '  "spatial_trajectory": "string (spatial relationship and proximity between defect centroids and spread patterns)",\n'
+            '  "root_cause_hypothesis": "string (probable degradation mechanism hypothesis e.g. cover spalling from rebar corrosion expansion)",\n'
+            '  "suggested_follow_up": "string (concrete advisory recommendations for field engineers during in-situ review)",\n'
             '  "recommended_ndt": ["string", "string", ...]\n'
             "}"
         )
 
         model = genai.GenerativeModel(
-            model_name="gemini-1.5-flash",
+            model_name="gemini-3.6-flash",
             generation_config={"response_mime_type": "application/json"}
         )
 
-        prompt = f"{system_instruction}\n\nQuantitative Inspection Data:\n{json.dumps(payload, indent=2)}"
+        prompt = f"{system_instruction}\n\nStructured Inspection Data:\n{json.dumps(payload, indent=2)}"
         response = model.generate_content(prompt)
         
         result_json = json.loads(response.text)
         result_json["source"] = "gemini_ai_assistant"
-        result_json["model_used"] = "gemini-1.5-flash"
+        result_json["model_used"] = "gemini-3.6-flash"
         return result_json
 
     except Exception as e:
-        print(f"[AI Narrative] API call failed or timed out ({e}). Falling back to deterministic engine.")
+        print(f"[AI Narrative] Gemini call failed ({e}). Falling back to deterministic engine.")
         fallback = generate_deterministic_fallback(assessment)
         fallback["error_note"] = str(e)
         return fallback
