@@ -32,11 +32,22 @@ Every entry in this log contains full traceability fields matching exact code, c
 ## Experiment Record: EXP-002 (Phase 3 Policy Comparison - Background Collapse)
 
 * **Experiment ID**: `EXP-002`
-* **Date / Time**: `Pending Execution`
-* **Git Commit Hash**: `Pending`
-* **Config File Path**: `configs/fpn_efficientnet_b4_bg_collapse.yaml`
+* **Date / Time**: `2026-08-19 17:05:48 IST`
+* **Git Commit Hash**: `aa59de6581e8d4dd95d16704ff5f506f8891010c`
+* **Config File Path**: [`configs/fpn_efficientnet_b4_bg_collapse.yaml`](file:///c:/Users/madha/OneDrive/Desktop/sih/configs/fpn_efficientnet_b4_bg_collapse.yaml)
 * **Dataset & Version**: `dacl10k_v2_devphase` (derived 4-class target subset; non-target collapsed to `background = 0`)
-* **Model & Checkpoint**: FPN + EfficientNet-B4 (`checkpoints/fpn_efficientnet_b4_bg_collapse.pth`)
+* **Model & Checkpoint**: FPN + EfficientNet-B4 (`checkpoints/fpn_efficientnet_b4_bg_collapse.pth`, size: 226.96 MB)
 * **Random Seed**: `42`
 * **Hardware**: NVIDIA GeForce RTX 3050 6GB Laptop GPU
-* **Training Configuration**: Epochs: 5, Batch Size: 4 (Accum steps: 2), Res: 512x512, LR: 3e-4, Loss: Focal + Dice (ignore_index=None).
+* **Training Configuration**: Epochs: 5, Batch Size: 4 (Accum steps: 2, Effective Batch: 8), Res: 512x512, LR: 3e-4, Loss: Focal + Dice (ignore_index=None), AMP FP16.
+
+### Measured Ground-Truth Checkpoint Results (Validation Split - 975 Images)
+* **Final Saved Epoch**: `4`
+* **Best Validation mIoU**: **`0.3310`** (`0.3310118591873204`)
+* **Validation Loss**: `0.2359` (`0.23589410182410427`)
+* **Per-Class Metrics**:
+  * **Exposed Rebars**: IoU = **`0.3730`** (`0.3729864201402834`), Precision = `0.5314`, Recall = `0.5557`
+  * **Spalling**: IoU = **`0.3587`** (`0.3586884102914193`), Precision = `0.6783`, Recall = `0.4322`
+  * **Rust**: IoU = **`0.3315`** (`0.3314810231648011`), Precision = `0.6979`, Recall = `0.3870`
+  * **Crack**: IoU = **`0.2607`** (`0.2606822851253457`), Precision = `0.4536`, Recall = `0.3800`
+* **Mean Precision**: `0.5903` | **Mean Recall**: `0.4388`
