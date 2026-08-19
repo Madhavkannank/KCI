@@ -16,12 +16,10 @@ from pathlib import Path
 from typing import Dict, Any, Optional, List
 import fitz  # PyMuPDF
 
-def draw_header_banner(page: fitz.Page, title_text: str, subtitle_text: str, page_num: int, total_pages: int = 3):
-    """Draws top navy header banner with document title and page numbering."""
-    page.draw_rect(fitz.Rect(0, 0, 595, 48), color=(0.06, 0.14, 0.28), fill=(0.06, 0.14, 0.28))
-    page.insert_text(fitz.Point(30, 30), title_text, fontsize=11, color=(1, 1, 1), fontname="helv")
-    page.insert_text(fitz.Point(420, 20), subtitle_text, fontsize=7.8, color=(0.75, 0.85, 1), fontname="helv")
-    page.insert_text(fitz.Point(420, 34), f"Engineering Dossier | Page {page_num} of {total_pages}", fontsize=7.5, color=(0.6, 0.75, 0.95))
+def draw_header_banner(page: fitz.Page, title_text: str):
+    """Draws top navy header banner with document title."""
+    page.draw_rect(fitz.Rect(0, 0, 595, 46), color=(0.06, 0.14, 0.28), fill=(0.06, 0.14, 0.28))
+    page.insert_text(fitz.Point(30, 29), title_text, fontsize=12, color=(1, 1, 1), fontname="helv")
 
 def draw_footer_banner(page: fitz.Page, disclaimer_text: str, page_num: int, total_pages: int = 3):
     """Draws bottom footer with standard disclaimer and dataset attribution."""
@@ -91,19 +89,19 @@ def generate_pdf_report(
     # PAGE 1: EXECUTIVE INSPECTION SUMMARY & TOP PRIORITY FINDINGS
     # =========================================================================
     p1 = doc.new_page(width=595, height=842)
-    draw_header_banner(p1, "INFRASTRUCTURE DEFECT INSPECTION REPORT", "SIH 2026 | Problem Statement T8-P4", 1, 3)
+    draw_header_banner(p1, "INFRASTRUCTURE DEFECT INSPECTION REPORT")
 
     # 1. Metadata Block
-    p1.draw_rect(fitz.Rect(30, 58, 565, 92), color=(0.85, 0.88, 0.92), fill=(0.97, 0.98, 0.99))
-    p1.insert_text(fitz.Point(40, 72), f"Inspection ID: {insp_id}", fontsize=8, color=(0.1, 0.15, 0.25), fontname="helv")
-    p1.insert_text(fitz.Point(40, 84), f"Timestamp: {now_str}", fontsize=8, color=(0.3, 0.3, 0.3))
-    p1.insert_text(fitz.Point(230, 72), "Assessment Mode: Standards-Informed Prototype Condition Assessment", fontsize=8, color=(0.1, 0.15, 0.25))
-    p1.insert_text(fitz.Point(230, 84), f"Source Target: Bridge Component Inspection Imagery (dacl10k v2)", fontsize=8, color=(0.3, 0.3, 0.3))
+    p1.draw_rect(fitz.Rect(30, 56, 565, 90), color=(0.85, 0.88, 0.92), fill=(0.97, 0.98, 0.99))
+    p1.insert_text(fitz.Point(40, 70), f"Inspection ID: {insp_id}", fontsize=8, color=(0.1, 0.15, 0.25), fontname="helv")
+    p1.insert_text(fitz.Point(40, 82), f"Timestamp: {now_str}", fontsize=8, color=(0.3, 0.3, 0.3))
+    p1.insert_text(fitz.Point(230, 70), "Assessment Mode: Standards-Informed Prototype Condition Assessment", fontsize=8, color=(0.1, 0.15, 0.25))
+    p1.insert_text(fitz.Point(230, 82), f"Source Target: Bridge Component Inspection Imagery (dacl10k v2)", fontsize=8, color=(0.3, 0.3, 0.3))
 
     # 2. Executive KPI Cards (4 Cards)
     card_w = 127
-    card_h = 42
-    card_y = 98
+    card_h = 40
+    card_y = 96
     
     cards_data = [
         ("PROTOTYPE CONDITION", f"{cs_state} ({rating})", cs_badge_bg, cs_badge_border, cs_text_color),
@@ -115,30 +113,30 @@ def generate_pdf_report(
     for idx, (label, val, bg_c, border_c, txt_c) in enumerate(cards_data):
         cx = 30 + idx * (card_w + 9)
         p1.draw_rect(fitz.Rect(cx, card_y, cx + card_w, card_y + card_h), color=border_c, fill=bg_c)
-        p1.insert_text(fitz.Point(cx + 8, card_y + 14), label, fontsize=7, color=(0.4, 0.45, 0.5), fontname="helv")
-        p1.insert_text(fitz.Point(cx + 8, card_y + 32), val, fontsize=10.5, color=txt_c, fontname="helv")
+        p1.insert_text(fitz.Point(cx + 8, card_y + 13), label, fontsize=6.8, color=(0.4, 0.45, 0.5), fontname="helv")
+        p1.insert_text(fitz.Point(cx + 8, card_y + 30), val, fontsize=10, color=txt_c, fontname="helv")
 
     # 3. Side-by-Side Visual Inspection Panels
-    img_y = 148
+    img_y = 144
     img_w = 260
-    img_h = 185
+    img_h = 168
 
     # Left: Field Source Image
     p1.draw_rect(fitz.Rect(30, img_y, 30 + img_w, img_y + img_h), color=(0.8, 0.85, 0.9))
     p1.insert_image(fitz.Rect(30, img_y, 30 + img_w, img_y + img_h), stream=image_bytes)
-    p1.insert_text(fitz.Point(32, img_y + img_h + 12), "Figure 1: Field Source Imagery (High-Resolution Visual Capture)", fontsize=7.5, color=(0.3, 0.3, 0.3))
+    p1.insert_text(fitz.Point(32, img_y + img_h + 13), "Figure 1: Field Source Imagery (High-Resolution Visual Capture)", fontsize=7.5, color=(0.3, 0.3, 0.3))
 
     # Right: AI Segmentation Overlay
     p1.draw_rect(fitz.Rect(305, img_y, 305 + img_w, img_y + img_h), color=(0.8, 0.85, 0.9))
     p1.insert_image(fitz.Rect(305, img_y, 305 + img_w, img_y + img_h), stream=overlay_bytes)
-    p1.insert_text(fitz.Point(307, img_y + img_h + 12), "Figure 2: AI Multi-Class Defect Segmentation Mask Overlay", fontsize=7.5, color=(0.3, 0.3, 0.3))
+    p1.insert_text(fitz.Point(307, img_y + img_h + 13), "Figure 2: AI Multi-Class Defect Segmentation Mask Overlay", fontsize=7.5, color=(0.3, 0.3, 0.3))
 
-    # 4. Top Priority Findings Table
-    tbl_top = img_y + img_h + 22
+    # 4. Top Priority Findings Table (Shifted comfortably down with clean spacing)
+    tbl_top = img_y + img_h + 36
     p1.insert_text(fitz.Point(30, tbl_top), "TOP PRIORITY DETECTED REGIONS (AASHTO-INFORMED RANKING)", fontsize=9.5, color=(0.08, 0.16, 0.32), fontname="helv")
 
     # Table Header Row
-    tbl_header_y = tbl_top + 6
+    tbl_header_y = tbl_top + 7
     p1.draw_rect(fitz.Rect(30, tbl_header_y, 565, tbl_header_y + 16), color=(0.12, 0.22, 0.40), fill=(0.12, 0.22, 0.40))
     
     headers_p1 = [
@@ -187,7 +185,7 @@ def generate_pdf_report(
             row_y += 17
 
     # Note on Table Truncation
-    p1.insert_text(fitz.Point(32, row_y + 12), f"* Displaying top {len(top_12_defects)} highest-priority defect regions of {total_regions} total detected regions. Full breakdown continued on Page 2.", fontsize=7.2, color=(0.45, 0.45, 0.45))
+    p1.insert_text(fitz.Point(32, row_y + 13), f"* Displaying top {len(top_12_defects)} highest-priority defect regions of {total_regions} total detected regions. Full breakdown continued on Page 2.", fontsize=7.2, color=(0.45, 0.45, 0.45))
 
     draw_footer_banner(p1, "Standards-Informed Prototype Condition Assessment. Preliminary screening advisory only.", 1, 3)
 
@@ -195,7 +193,7 @@ def generate_pdf_report(
     # PAGE 2: DETAILED DEFECT FINDINGS, SPATIAL SPREAD & RISK FORMULATION
     # =========================================================================
     p2 = doc.new_page(width=595, height=842)
-    draw_header_banner(p2, "DETAILED DEFECT FINDINGS & SPATIAL ANALYSIS", "Page 2 of 3 | SIH 2026 T8-P4", 2, 3)
+    draw_header_banner(p2, "DETAILED DEFECT FINDINGS & SPATIAL ANALYSIS")
 
     curr_y = 60
 
@@ -304,7 +302,7 @@ def generate_pdf_report(
     # PAGE 3: METHODOLOGY, BENCHMARKS, FOLLOW-UP & LICENSING
     # =========================================================================
     p3 = doc.new_page(width=595, height=842)
-    draw_header_banner(p3, "METHODOLOGY, BENCHMARKS & ACTION PLAN", "Page 3 of 3 | SIH 2026 T8-P4", 3, 3)
+    draw_header_banner(p3, "METHODOLOGY, BENCHMARKS & ACTION PLAN")
 
     p3_y = 60
 
@@ -342,10 +340,9 @@ def generate_pdf_report(
         "Half-Cell Potential Measurement (ASTM C876)"
     ])
 
-    fu_lines = wrap_text_lines(f"- {follow_up_txt}", max_chars=88)
-    
+    fu_lines = wrap_text_lines(f"- {follow_up_txt}", max_chars=78)
     ndt_str = ", ".join(ndt_list)
-    ndt_lines = wrap_text_lines(f"- {ndt_str}", max_chars=88)
+    ndt_lines = wrap_text_lines(f"- {ndt_str}", max_chars=78)
 
     box_h = 32 + (len(fu_lines) + len(ndt_lines)) * 11
     p3.draw_rect(fitz.Rect(30, p3_y, 565, p3_y + box_h), color=(0.80, 0.88, 0.82), fill=(0.96, 0.98, 0.96))
