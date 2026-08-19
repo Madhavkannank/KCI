@@ -61,3 +61,18 @@
   * **Training Throughput**: **~2.21 batches/sec** (~14.1 min/epoch) at 640×640 vs **~3.35 batches/sec** (~10.1 min/epoch) at 512×512 (-34.0% throughput penalty).
 * **Decision**: Adopt **640×640 resolution (`checkpoints/fpn_efficientnet_b4_res640_best.pth`)** as the primary production model resolution.
 * **Rationale**: The +1.65% overall mIoU gain and particularly the substantial +2.68% IoU / +6.25% precision jump on thin cracks (`Crack` being the most structurally critical and fine-grained defect) strongly justifies the +1.58 GB VRAM overhead and 34% training throughput reduction, while remaining comfortably within the 6.0 GB physical VRAM limit of the development GPU.
+
+---
+
+## Decision 006: Architecture Hierarchy (Primary FPN vs Secondary YOLO-Seg) & Licensing Strategy
+* **Date**: 2026-08-19
+* **Status**: APPROVED (Validated by Phase 10 EXP-005 Benchmark)
+* **Context**: Evaluated the role of YOLO11n-Seg instance segmentation vs FPN + EfficientNet-B4 semantic segmentation across civil infrastructure defect characteristics, inference latency, memory footprint, and deployment licensing.
+* **Benchmark Evidence**:
+  * **Segmentation Quality**: FPN achieves **42.15% mIoU** with superior pixel-dense delineation across thin meandering cracks (34.58% IoU) and large overlapping rust zones (48.86% IoU). YOLO11n-Seg achieves **8.75% mAP50(M)** due to box-proposal anchor limitations on continuous non-object texture defects.
+  * **Speed & Footprint**: YOLO11n-Seg is **40x smaller on disk** (5.71 MB vs 226.96 MB) and runs at **11.63 ms / frame (~86 FPS)** vs FPN's 14.2 ms / frame (~70 FPS), requiring only **1.51 GB VRAM**.
+  * **Licensing**: FPN is licensed under permissive **MIT / Apache-2.0** (clean for proprietary integration), whereas Ultralytics YOLO is licensed under copyleft **AGPL-3.0** (requiring full source disclosure or commercial enterprise licensing).
+* **Decision**:
+  1. **Primary Production Model**: Retain **FPN + EfficientNet-B4 (640×640)** as the core defect inspection and severity scoring engine for the live dashboard, FastAPI backend, and engineering inspection reports.
+  2. **Secondary Track**: Position **YOLO11n-Seg** as an optional lightweight edge deployment track for ultra-low-power devices / drone feeds where memory and storage are heavily constrained.
+  3. **Licensing Compliance**: Prototype uses permissive FPN for core inspection to avoid viral AGPL-3.0 licensing constraints in commercial enterprise environments.

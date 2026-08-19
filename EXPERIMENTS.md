@@ -80,3 +80,30 @@ Every entry in this log contains full traceability fields matching exact code, c
   * **Exposed Rebars**: IoU = **`0.3869`** (`0.38694053206891443`), Precision = `0.5048`, Recall = `0.6237`
   * **Crack**: IoU = **`0.3458`** (`0.3457502679437856`), Precision = `0.5936`, Recall = `0.4530`
 * **Mean Precision**: `0.6187` | **Mean Recall**: `0.5734`
+
+---
+
+## Experiment Record: EXP-005 (Phase 10 Secondary Comparison Track - YOLO11n-Seg)
+
+* **Experiment ID**: `EXP-005`
+* **Date / Time**: `2026-08-19 20:41:00 IST`
+* **Git Commit Hash**: `c755268aef4f7661a7740d395fa0c0d94db3ee45`
+* **Config File Path**: [`configs/yolo_seg.yaml`](file:///c:/Users/madha/OneDrive/Desktop/sih/configs/yolo_seg.yaml)
+* **Dataset & Version**: `dacl10k_yolo` (YOLO polygon format normalized `<class_id> x1 y1 ... xn yn`, 4 target classes)
+* **Model & Checkpoint**: Ultralytics YOLO11n-Seg (`runs/segment/runs/segment/yolo11n_seg_dacl10k/weights/best.pt`, size: **`5.71 MB`**, ~2.9M params)
+* **Random Seed**: `42`
+* **Hardware**: NVIDIA GeForce RTX 3050 6GB Laptop GPU
+* **Training Configuration**: Epochs: 5, Batch Size: 8, Res: 640x640, LR: 0.001, Optimizer: AdamW, AMP FP16.
+* **Hardware Footprint**: Peak VRAM = **`1.51 GB`** (whole-run cumulative `torch.cuda.max_memory_allocated`), Inference Latency = **`11.63 ms/image`** (**~86.0 FPS** benchmarked over 100 runs).
+
+### Measured Ground-Truth Checkpoint Results (Validation Split - 975 Images)
+* **Instance Mask mAP50(M)**: **`0.0875`** (`8.75%`)
+* **Instance Mask mAP50-95(M)**: **`0.0318`** (`3.18%`)
+* **Bounding Box mAP50(B)**: **`0.1950`** (`19.50%`)
+* **Bounding Box mAP50-95(B)**: **`0.0861`** (`8.61%`)
+* **Per-Class Instance Mask mAP50(M)**:
+  * **Rust**: `0.0656` (`6.56%`)
+  * **Spalling**: `0.0460` (`4.60%`)
+  * **Crack**: `0.0138` (`1.38%`)
+  * **Exposed Rebars**: `0.0020` (`0.20%`)
+* **Licensing & Deployment Notes**: Ultralytics is licensed under **AGPL-3.0** (or proprietary commercial enterprise license). Open-source deployments must provide complete source code under AGPL-3.0.
