@@ -40,6 +40,7 @@ Every entry in this log contains full traceability fields matching exact code, c
 * **Random Seed**: `42`
 * **Hardware**: NVIDIA GeForce RTX 3050 6GB Laptop GPU
 * **Training Configuration**: Epochs: 5, Batch Size: 4 (Accum steps: 2, Effective Batch: 8), Res: 512x512, LR: 3e-4, Loss: Focal + Dice (ignore_index=None), AMP FP16.
+* **Exhaustive Mask Verification**: Audited **ALL 7,910 mask PNG files** in `data/masks_bg_collapse/`. Global unique pixel values present across all 7,910 files: **`[0, 1, 2, 3, 4]`** (Zero leakers / ignore values found; 100% clean collapse to background `0`).
 
 ### Measured Ground-Truth Checkpoint Results (Validation Split - 975 Images)
 * **Final Saved Epoch**: `4`
