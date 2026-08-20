@@ -89,7 +89,7 @@ def generate_pdf_report(
     # PAGE 1: EXECUTIVE INSPECTION SUMMARY & TOP PRIORITY FINDINGS
     # =========================================================================
     p1 = doc.new_page(width=595, height=842)
-    draw_header_banner(p1, "INFRASTRUCTURE DEFECT INSPECTION REPORT")
+    draw_header_banner(p1, "KANDHARI CONSTRUCTION INTELLIGENCE — DEFECT INSPECTION DOSSIER")
 
     # 1. Metadata Block
     p1.draw_rect(fitz.Rect(30, 68, 565, 104), color=(0.85, 0.88, 0.92), fill=(0.97, 0.98, 0.99))
@@ -187,13 +187,13 @@ def generate_pdf_report(
     # Note on Table Truncation
     p1.insert_text(fitz.Point(32, row_y + 15), f"* Displaying top {len(top_10_defects)} highest-priority defect regions . Full breakdown continued on Page 2.", fontsize=7.8, color=(0.45, 0.45, 0.45))
 
-    draw_footer_banner(p1, "Standards-Informed Prototype Condition Assessment. Preliminary screening advisory only.", 1, 3)
+    draw_footer_banner(p1, "Kandhari Construction Intelligence. Standards-Informed Prototype Condition Assessment.", 1, 3)
 
     # =========================================================================
     # PAGE 2: DETAILED DEFECT FINDINGS, SPATIAL SPREAD & RISK FORMULATION
     # =========================================================================
     p2 = doc.new_page(width=595, height=842)
-    draw_header_banner(p2, "DETAILED DEFECT FINDINGS & SPATIAL ANALYSIS")
+    draw_header_banner(p2, "KANDHARI CONSTRUCTION INTELLIGENCE — DETAILED DEFECT FINDINGS")
 
     curr_y = 72
 
@@ -301,13 +301,13 @@ def generate_pdf_report(
     # One-line LLM Data Source Disclosure
     p2.insert_text(fitz.Point(38, curr_y + cause_h - 6), "* LLM Data Source Notice: Narrative synthesis generated from structured detection metadata; not an independent visual re-analysis.", fontsize=7.5, color=(0.4, 0.3, 0.2), fontname="helv")
 
-    draw_footer_banner(p2, "AI narrative generated from structured detection data; in-situ verification required.", 2, 3)
+    draw_footer_banner(p2, "Kandhari Construction Intelligence. Grounded AI Narrative & Risk Assessment.", 2, 3)
 
     # =========================================================================
     # PAGE 3: METHODOLOGY, BENCHMARKS, FOLLOW-UP & LICENSING
     # =========================================================================
     p3 = doc.new_page(width=595, height=842)
-    draw_header_banner(p3, "METHODOLOGY, BENCHMARKS & ACTION PLAN")
+    draw_header_banner(p3, "KANDHARI CONSTRUCTION INTELLIGENCE — METHODOLOGY & BENCHMARKS")
 
     p3_y = 72
 
@@ -395,7 +395,7 @@ def generate_pdf_report(
         p3.insert_text(fitz.Point(38, l_cur), l, fontsize=8.5, color=(0.25, 0.25, 0.3))
         l_cur += 13
 
-    draw_footer_banner(p3, "Standards-informed prototype condition/risk assessment. Developed for SIH 2026 (Problem T8-P4).", 3, 3)
+    draw_footer_banner(p3, "Kandhari Construction Intelligence. Standards-Informed Infrastructure Defect Risk Assessment.", 3, 3)
 
     pdf_bytes = doc.tobytes()
     doc.close()

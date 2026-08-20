@@ -237,9 +237,10 @@ export default function App() {
       {/* App Header */}
       <header className="app-header">
         <div className="header-brand">
-          <div className="brand-icon">T8</div>
+          <div className="brand-icon" style={{ fontSize: '14px', letterSpacing: '-0.5px' }}>KCI</div>
           <div className="brand-text">
-            <h1>Infrastructure Defect Detection & Risk Assessment</h1>
+            <h1>Kandhari Construction Intelligence</h1>
+            <p style={{ fontSize: '11px', color: 'var(--text-muted)' }}>AI Infrastructure Defect Detection & Risk Assessment Platform</p>
           </div>
         </div>
 
