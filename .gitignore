@@ -43,11 +43,18 @@ npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 
-# Generated Output Documents & Media
-*.png
-*.jpg
-*.jpeg
-*.pdf
+# Generated Output Documents & Media (scoped, not global)
+outputs/*.png
+outputs/*.jpg
+outputs/*.jpeg
+outputs/*.pdf
+reports/generated/*.pdf
+runs/*.png
+runs/*.jpg
+runs/*.jpeg
+runs/*.pdf
+frontend/public/*.jpg
+frontend/public/samples/
 *.npz
 *.log
 
