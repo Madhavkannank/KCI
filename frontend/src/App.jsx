@@ -240,7 +240,6 @@ export default function App() {
           <div className="brand-icon">T8</div>
           <div className="brand-text">
             <h1>Infrastructure Defect Detection & Risk Assessment</h1>
-            <p>Smart India Hackathon 2026 | Problem T8-P4 | dacl10k Benchmark</p>
           </div>
         </div>
 
