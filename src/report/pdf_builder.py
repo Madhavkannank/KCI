@@ -250,17 +250,17 @@ def generate_pdf_report(
     
     curr_y += sp_h + 28
 
-    # 3. Section: Mathematical Risk Assessment Formulation (Mathematically Aligned Formula)
+    # 3. Section: Mathematical Risk Assessment Formulation (Single Linear Weighting)
     p2.insert_text(fitz.Point(30, curr_y), "MATHEMATICAL CONDITION / RISK FORMULATION (AASHTO-INFORMED)", fontsize=10.5, color=(0.08, 0.16, 0.32), fontname="helv")
     curr_y += 8
 
     formula_h = 76
     p2.draw_rect(fitz.Rect(30, curr_y, 565, curr_y + formula_h), color=(0.82, 0.86, 0.92), fill=(0.95, 0.97, 0.99))
     
-    p2.insert_text(fitz.Point(38, curr_y + 14), "• Region Risk Score: Ri = min(100, Confidence_i x W_di x sqrt(Ar_i) x 1000)", fontsize=8.5, color=(0.2, 0.25, 0.35))
-    p2.insert_text(fitz.Point(38, curr_y + 28), "• Severity Weights (Wd): Exposed Rebars (0.35), Spalling (0.30), Crack (0.20), Rust (0.15)", fontsize=8.5, color=(0.2, 0.25, 0.35))
+    p2.insert_text(fitz.Point(38, curr_y + 14), "• Extent Index: Si = min(100, Confidence_i x sqrt(Ar_i) x 1000)", fontsize=8.5, color=(0.2, 0.25, 0.35))
+    p2.insert_text(fitz.Point(38, curr_y + 28), "• Region Risk Score: Ri = Si x W_di (Single linear weight applied once; Exposed Rebar: 0.35, Spall: 0.30, Crack: 0.20, Rust: 0.15)", fontsize=8.5, color=(0.2, 0.25, 0.35))
     p2.insert_text(fitz.Point(38, curr_y + 42), "• Compounding Co-occurrence Multiplier: C_mult = 1.20x when multiple severe defect classes interact", fontsize=8.5, color=(0.2, 0.25, 0.35))
-    p2.insert_text(fitz.Point(38, curr_y + 56), "• Composite Overall Risk Score: R = min(100, Sum[ Ri x W_di ] x C_mult )", fontsize=8.5, color=(0.1, 0.15, 0.35), fontname="helv")
+    p2.insert_text(fitz.Point(38, curr_y + 56), "• Composite Overall Risk Score: R = min(100, Sum[ Ri ] x C_mult )", fontsize=8.5, color=(0.1, 0.15, 0.35), fontname="helv")
     p2.insert_text(fitz.Point(38, curr_y + 70), "• AASHTO Condition States: CS1 Good (0-20), CS2 Fair (20-45), CS3 Poor (45-75), CS4 Severe (>=75)", fontsize=8.5, color=(0.2, 0.25, 0.35))
 
     curr_y += formula_h + 28

@@ -12,6 +12,11 @@ def evaluate_defect_risk(
     """
     Evaluates segmented defect mask to compute deterministic risk scores, condition state, and defect priority.
 
+    Single Linear Weighting Model:
+    - Unweighted Extent Index: S_i = min(100.0, Confidence_i * sqrt(Area_Ratio_i) * 1000.0)
+    - Region Risk Score: R_i = S_i * Severity_Weight_i (Linear weight applied ONCE)
+    - Composite Risk Score: R_comp = min(100.0, sum(R_i) * Compounding_Factor)
+
     Args:
         mask: np.ndarray [H, W] containing predicted class indices (0: BG, 1: Crack, 2: Rust, 3: Spalling, 4: ExposedRebars).
         confidences: Optional dict mapping class names to mean confidence scores (0.0 to 1.0).
@@ -28,7 +33,6 @@ def evaluate_defect_risk(
 
     defects = []
     detected_classes = set()
-    total_weighted_risk = 0.0
 
     for cls_name in TARGET_CLASSES:
         cls_idx = CLASS_TO_IDX[cls_name]
@@ -39,8 +43,6 @@ def evaluate_defect_risk(
             continue
 
         detected_classes.add(cls_name)
-        coverage_ratio = pixel_count / total_image_pixels
-        coverage_percent = coverage_ratio * 100.0
         confidence = float(confidences.get(cls_name, 0.85))
         severity_weight = SEVERITY_WEIGHTS.get(cls_name, 0.20)
 
@@ -59,9 +61,12 @@ def evaluate_defect_risk(
             cx, cy = float(centroids[i][0]), float(centroids[i][1])
 
             comp_ratio = comp_area / total_image_pixels
-            # Component risk score calculation: Confidence * Severity Weight * sqrt(Area Ratio) * 100
-            comp_risk = confidence * severity_weight * np.sqrt(comp_ratio) * 100.0 * 10.0
-            comp_risk = float(np.clip(comp_risk, 1.0, 100.0))
+            
+            # Unweighted Extent Index: S_i = min(100.0, Confidence * sqrt(Area Ratio) * 1000.0)
+            extent_index = float(np.clip(confidence * np.sqrt(comp_ratio) * 1000.0, 1.0, 100.0))
+            
+            # Region Risk Score: R_i = S_i * Severity Weight (Single linear weighting applied ONCE)
+            comp_risk = float(np.clip(extent_index * severity_weight, 0.1, 100.0))
 
             defects.append({
                 "defect_type": cls_name,
@@ -69,6 +74,7 @@ def evaluate_defect_risk(
                 "area_percentage": round(comp_ratio * 100.0, 3),
                 "confidence": round(confidence, 3),
                 "severity_weight": severity_weight,
+                "extent_index": round(extent_index, 1),
                 "bounding_box": {"x": x, "y": y, "width": w, "height": h},
                 "centroid": {"x": round(cx, 1), "y": round(cy, 1)},
                 "risk_score": round(comp_risk, 1),
@@ -78,8 +84,8 @@ def evaluate_defect_risk(
     has_co_occurrence = len(detected_classes) >= 2
     compounding_factor = COMPOUND_MUTIPLIER if has_co_occurrence else 1.00
 
-    # Calculate Composite Overall Risk Score (0 - 100)
-    raw_score = sum(d["risk_score"] * d["severity_weight"] for d in defects) * compounding_factor
+    # Calculate Composite Overall Risk Score (0 - 100): Direct sum of single-weighted region risk scores * C_mult
+    raw_score = sum(d["risk_score"] for d in defects) * compounding_factor
     overall_risk_score = round(float(np.clip(raw_score, 0.0, 100.0)), 1)
     condition_info = get_condition_state(overall_risk_score)
 
