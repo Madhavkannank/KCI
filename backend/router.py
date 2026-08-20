@@ -135,6 +135,8 @@ async def inspect_image(file: UploadFile = File(...)):
     _, orig_buf = cv2.imencode(".jpg", img_bgr)
     _, over_buf = cv2.imencode(".jpg", overlay_bgr)
 
+    risk_result["image_width"] = w
+    risk_result["image_height"] = h
     risk_result["original_image_base64"] = base64.b64encode(orig_buf).decode("utf-8")
     risk_result["overlay_image_base64"] = base64.b64encode(over_buf).decode("utf-8")
 

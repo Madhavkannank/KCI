@@ -23,6 +23,8 @@ class RiskAssessmentResponse(BaseModel):
     total_defects_found: int
     defects: List[DefectItem]
     disclaimer: str
+    image_width: Optional[int] = None
+    image_height: Optional[int] = None
     overlay_image_base64: Optional[str] = None
     original_image_base64: Optional[str] = None
     ai_engineering_narrative: Optional[Dict[str, Any]] = None
