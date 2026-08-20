@@ -1,7 +1,10 @@
 # Large Datasets & Model Checkpoints
 data/
 checkpoints/*.pt
+checkpoints/*.pth
+!checkpoints/fpn_efficientnet_b4_res640_best.pth
 checkpoints/*.onnx
+checkpoints/*.json
 runs/
 
 # Environment & Secret Keys
