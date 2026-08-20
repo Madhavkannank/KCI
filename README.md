@@ -15,21 +15,19 @@ The system analyzes bridge and civil infrastructure imagery, segments and classi
 ## Key System Highlights
 
 * **Primary CV Engine**: Feature Pyramid Network (FPN) with `EfficientNet-B4` encoder achieving **`42.15% mIoU`** on the 640×640 dacl10k validation benchmark.
-* **Secondary Edge Track**: YOLO11n-Seg instance segmentation for ultra-low-power edge/drone deployment (**11.63 ms/image**, **5.71 MB** disk footprint).
-* **Deterministic Risk Engine**: Mathematical AASHTO-informed condition state rating (**CS1 - CS4**) and compounding risk scoring (**0 - 100**) with zero external LLM/cloud dependencies.
-* **FastAPI Backend**: Microservice providing high-throughput inference, risk computation, and automated PDF engineering report generation.
+* **Deterministic Risk Engine**: Mathematical AASHTO-informed condition state rating (**CS1 - CS4**) and compounding risk scoring (**0 - 100**) with zero external LLM/cloud dependencies for defect analysis.
+* **FastAPI Backend**: Microservice providing high-throughput inference, risk computation, grounded LLM narrative generation, and automated PDF engineering report creation.
 * **React + Vite Dashboard**: Interactive UI with multi-class defect overlays, priority queueing, inspection analytics, and PDF download.
 
 ---
 
 ## Master Benchmark Results (Validation Split - 975 Images)
 
-| Architecture / Track | Paradigm | Resolution | Overall Accuracy | Crack IoU | Rust IoU | Spalling IoU | ExposedRebars IoU | Latency (RTX 3050) | Size | Peak VRAM | Status |
-| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **FPN + EfficientNet-B4 (EXP-004)** | **Dense Semantic** | **640×640** | **`42.15% mIoU`** | **`34.58%`** | **`48.86%`** | **`46.48%`** | **`38.69%`** | **14.2 ms (~70 FPS)** | 226.96 MB | 4.70 GB | **PRIMARY PRODUCTION** |
-| **FPN + EfficientNet-B4 (EXP-001)** | Dense Semantic | 512×512 | `40.50% mIoU` | `31.90%` | `47.44%` | `44.95%` | `37.70%` | 11.2 ms (~89 FPS) | 226.96 MB | 3.12 GB | Baseline |
-| **FPN + EfficientNet-B4 (EXP-002)** | BG Collapse | 512×512 | `33.10% mIoU` | `26.07%` | `33.15%` | `35.87%` | `37.30%` | 11.2 ms (~89 FPS) | 226.96 MB | 3.12 GB | Rejected Policy |
-| **YOLO11n-Seg (EXP-005)** | Instance Seg | 640×640 | `8.75% mAP50(M)` | `1.38%` | `6.56%` | `4.60%` | `0.20%` | **11.63 ms (~86 FPS)** | **5.71 MB** | **1.51 GB** | **SECONDARY (Edge/Drone)** |
+| Architecture | Resolution | Overall Accuracy | Crack IoU | Rust IoU | Spalling IoU | ExposedRebars IoU | Latency (RTX 3050) | Size | Peak VRAM | Status |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **FPN + EfficientNet-B4 (EXP-004)** | **640×640** | **`42.15% mIoU`** | **`34.58%`** | **`48.86%`** | **`46.48%`** | **`38.69%`** | **14.2 ms (~70 FPS)** | 226.96 MB | 4.70 GB | **PRODUCTION MODEL** |
+| **FPN + EfficientNet-B4 (EXP-001)** | 512×512 | `40.50% mIoU` | `31.90%` | `47.44%` | `44.95%` | `37.70%` | 11.2 ms (~89 FPS) | 226.96 MB | 3.12 GB | Baseline |
+| **FPN + EfficientNet-B4 (EXP-002)** | 512×512 | `33.10% mIoU` | `26.07%` | `33.15%` | `35.87%` | `37.30%` | 11.2 ms (~89 FPS) | 226.96 MB | 3.12 GB | Rejected Policy |
 
 ---
 
@@ -59,13 +57,14 @@ npm run dev -- --port 5173
 
 * [`ARCHITECTURE.md`](file:///c:/Users/madha/OneDrive/Desktop/sih/ARCHITECTURE.md) — System architecture, module pipelines, and data flow.
 * [`DATASET.md`](file:///c:/Users/madha/OneDrive/Desktop/sih/DATASET.md) — dacl10k dataset statistics, target class audit, and polygon structures.
-* [`DECISIONS.md`](file:///c:/Users/madha/OneDrive/Desktop/sih/DECISIONS.md) — Architectural decision records (ADR Decisions 001 to 006).
+* [`DECISIONS.md`](file:///c:/Users/madha/OneDrive/Desktop/sih/DECISIONS.md) — Architectural decision records (ADR Decisions 001 to 008).
 * [`EXPERIMENTS.md`](file:///c:/Users/madha/OneDrive/Desktop/sih/EXPERIMENTS.md) — Complete reproducible experiment logs with Git commit traceability.
-* [`MODEL_EVALUATION.md`](file:///c:/Users/madha/OneDrive/Desktop/sih/MODEL_EVALUATION.md) — In-depth multi-paradigm benchmark evaluation and hardware profiling.
+* [`MODEL_EVALUATION.md`](file:///c:/Users/madha/OneDrive/Desktop/sih/MODEL_EVALUATION.md) — In-depth multi-resolution benchmark evaluation and hardware profiling.
 * [`RISK_METHODOLOGY.md`](file:///c:/Users/madha/OneDrive/Desktop/sih/RISK_METHODOLOGY.md) — Deterministic AASHTO-informed risk formulation and condition state mapping.
 
 ---
 
 ## Disclaimer & Attribution
 * **Research & Prototype Disclaimer**: This software is a research prototype developed for Smart India Hackathon 2026. The risk assessments and condition ratings generated are standards-informed advisory tools and do not constitute official structural engineering certification.
+* **LLM Data Source Notice**: Natural language narrative synthesis is generated from structured detection metadata (centroids, area %, confidence scores); not an independent visual re-analysis.
 * **Dataset Attribution**: Developed using the **dacl10k** dataset under **CC BY-NC 4.0** (Roesch et al., WACV 2024).

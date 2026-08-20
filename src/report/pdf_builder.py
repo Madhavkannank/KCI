@@ -6,7 +6,7 @@ AI-Based Infrastructure Defect Detection & Severity Assessment
 Generates a professional 3-Page Engineering Inspection Dossier:
 - Page 1: Executive Inspection Summary, KPI Cards, Side-by-Side Visual Panels, Top Priority Table
 - Page 2: Detailed Defect Findings, Centroid Spatial Trajectory, Mathematical Risk Formula, Grounded AI Narrative
-- Page 3: Primary FPN Model Metrics, Secondary YOLO11n-Seg Comparison, Suggested Human Follow-Up, Limitations, Licensing & Attribution
+- Page 3: Primary FPN Model Metrics, Suggested Human Follow-Up, Limitations, Licensing & Attribution
 """
 
 import io
@@ -91,14 +91,14 @@ def generate_pdf_report(
     p1 = doc.new_page(width=595, height=842)
     draw_header_banner(p1, "INFRASTRUCTURE DEFECT INSPECTION REPORT")
 
-    # 1. Metadata Block (Increased top headspace: 22 pt below header banner)
+    # 1. Metadata Block
     p1.draw_rect(fitz.Rect(30, 68, 565, 104), color=(0.85, 0.88, 0.92), fill=(0.97, 0.98, 0.99))
     p1.insert_text(fitz.Point(40, 83), f"Inspection ID: {insp_id}", fontsize=8.5, color=(0.1, 0.15, 0.25), fontname="helv")
     p1.insert_text(fitz.Point(40, 96), f"Timestamp: {now_str}", fontsize=8.5, color=(0.3, 0.3, 0.3))
     p1.insert_text(fitz.Point(230, 83), "Assessment Mode: Standards-Informed Prototype Condition Assessment", fontsize=8.5, color=(0.1, 0.15, 0.25))
     p1.insert_text(fitz.Point(230, 96), f"Source Target: Bridge Component Inspection Imagery (dacl10k v2)", fontsize=8.5, color=(0.3, 0.3, 0.3))
 
-    # 2. Executive KPI Cards (Doubled vertical gap: 20 pt below metadata)
+    # 2. Executive KPI Cards (4 Cards)
     card_w = 127
     card_h = 44
     card_y = 124
@@ -116,7 +116,7 @@ def generate_pdf_report(
         p1.insert_text(fitz.Point(cx + 8, card_y + 14), label, fontsize=7.5, color=(0.4, 0.45, 0.5), fontname="helv")
         p1.insert_text(fitz.Point(cx + 8, card_y + 32), val, fontsize=11, color=txt_c, fontname="helv")
 
-    # 3. Side-by-Side Visual Inspection Panels (Doubled vertical gap: 22 pt below cards)
+    # 3. Side-by-Side Visual Inspection Panels
     img_y = 188
     img_w = 260
     img_h = 160
@@ -131,7 +131,7 @@ def generate_pdf_report(
     p1.insert_image(fitz.Rect(305, img_y, 305 + img_w, img_y + img_h), stream=overlay_bytes)
     p1.insert_text(fitz.Point(307, img_y + img_h + 14), "Figure 2: AI Multi-Class Defect Segmentation Mask Overlay", fontsize=8.2, color=(0.3, 0.3, 0.3))
 
-    # 4. Top Priority Findings Table (Doubled gap: 36 pt below image captions)
+    # 4. Top Priority Findings Table
     tbl_top = img_y + img_h + 38
     p1.insert_text(fitz.Point(30, tbl_top), "TOP PRIORITY DETECTED REGIONS (AASHTO-INFORMED RANKING)", fontsize=10.5, color=(0.08, 0.16, 0.32), fontname="helv")
 
@@ -152,7 +152,7 @@ def generate_pdf_report(
     for h_txt, x_p in headers_p1:
         p1.insert_text(fitz.Point(x_p, tbl_header_y + 12), h_txt, fontsize=8.2, color=(1, 1, 1), fontname="helv")
 
-    # Table Rows (Top 10 regions for balanced vertical rhythm)
+    # Table Rows (Top 10 regions)
     row_y = tbl_header_y + 18
     top_10_defects = defects[:10]
     
@@ -195,7 +195,6 @@ def generate_pdf_report(
     p2 = doc.new_page(width=595, height=842)
     draw_header_banner(p2, "DETAILED DEFECT FINDINGS & SPATIAL ANALYSIS")
 
-    # Generous top head space: Starts at y = 72 pt (26 pt below header banner)
     curr_y = 72
 
     # 1. Secondary Defect Findings Table (Regions #11 to #18)
@@ -232,7 +231,6 @@ def generate_pdf_report(
             p2.insert_text(fitz.Point(525, curr_y + 12), f"W={d.get('severity_weight', 0.20):.2f}", fontsize=8.0, color=(0.4, 0.4, 0.4))
             curr_y += 17
 
-    # Doubled vertical container gap (28 pt)
     curr_y += 28
 
     # 2. Section: Spatial Distribution & Trajectory Analysis
@@ -250,26 +248,24 @@ def generate_pdf_report(
     for l_idx, l in enumerate(spatial_lines):
         p2.insert_text(fitz.Point(38, curr_y + 14 + l_idx * 13), l, fontsize=8.6, color=(0.2, 0.25, 0.35))
     
-    # Doubled vertical container gap (28 pt)
     curr_y += sp_h + 28
 
-    # 3. Section: Mathematical Risk Assessment Formulation
+    # 3. Section: Mathematical Risk Assessment Formulation (Mathematically Aligned Formula)
     p2.insert_text(fitz.Point(30, curr_y), "MATHEMATICAL CONDITION / RISK FORMULATION (AASHTO-INFORMED)", fontsize=10.5, color=(0.08, 0.16, 0.32), fontname="helv")
     curr_y += 8
 
     formula_h = 76
     p2.draw_rect(fitz.Rect(30, curr_y, 565, curr_y + formula_h), color=(0.82, 0.86, 0.92), fill=(0.95, 0.97, 0.99))
     
-    p2.insert_text(fitz.Point(38, curr_y + 14), "• Defect Area Coverage: Ar = (Defect Pixels) / (Total Image Resolution)", fontsize=8.5, color=(0.2, 0.25, 0.35))
-    p2.insert_text(fitz.Point(38, curr_y + 28), "• Base Severity Weights (Wd): Exposed Rebars (0.35), Spalling (0.30), Crack (0.20), Rust (0.15)", fontsize=8.5, color=(0.2, 0.25, 0.35))
+    p2.insert_text(fitz.Point(38, curr_y + 14), "• Region Risk Score: Ri = min(100, Confidence_i x W_di x sqrt(Ar_i) x 1000)", fontsize=8.5, color=(0.2, 0.25, 0.35))
+    p2.insert_text(fitz.Point(38, curr_y + 28), "• Severity Weights (Wd): Exposed Rebars (0.35), Spalling (0.30), Crack (0.20), Rust (0.15)", fontsize=8.5, color=(0.2, 0.25, 0.35))
     p2.insert_text(fitz.Point(38, curr_y + 42), "• Compounding Co-occurrence Multiplier: C_mult = 1.20x when multiple severe defect classes interact", fontsize=8.5, color=(0.2, 0.25, 0.35))
-    p2.insert_text(fitz.Point(38, curr_y + 56), "• Composite Risk Score: R = min(100, Sum[ Confidence_i x W_di x sqrt(Ar_i) x 1000 ] x C_mult )", fontsize=8.5, color=(0.1, 0.15, 0.35), fontname="helv")
+    p2.insert_text(fitz.Point(38, curr_y + 56), "• Composite Overall Risk Score: R = min(100, Sum[ Ri x W_di ] x C_mult )", fontsize=8.5, color=(0.1, 0.15, 0.35), fontname="helv")
     p2.insert_text(fitz.Point(38, curr_y + 70), "• AASHTO Condition States: CS1 Good (0-20), CS2 Fair (20-45), CS3 Poor (45-75), CS4 Severe (>=75)", fontsize=8.5, color=(0.2, 0.25, 0.35))
 
-    # Doubled vertical container gap (28 pt)
     curr_y += formula_h + 28
 
-    # 4. Section: AI-Generated Structural Narrative & Degradation Hypotheses
+    # 4. Section: AI-Generated Structural Narrative & Degradation Hypotheses (With Explicit Data Disclosure)
     model_source = narrative.get("model_used", "AI Advisory Assistant")
     p2.insert_text(fitz.Point(30, curr_y), f"AI-GENERATED INSPECTION NARRATIVE & HYPOTHESIS ({model_source})", fontsize=10.5, color=(0.08, 0.16, 0.32), fontname="helv")
     curr_y += 8
@@ -287,23 +283,25 @@ def generate_pdf_report(
     for l_idx, l in enumerate(sum_lines):
         p2.insert_text(fitz.Point(38, curr_y + 26 + l_idx * 13), l, fontsize=8.6, color=(0.2, 0.2, 0.2))
     
-    # Doubled vertical container gap (20 pt)
-    curr_y += sum_h + 20
+    curr_y += sum_h + 16
 
-    # Box 2: Probable Root Cause Hypothesis
+    # Box 2: Probable Root Cause Hypothesis & LLM Disclosure
     cause_text = narrative.get("root_cause_hypothesis", (
         "Probable Degradation Hypothesis: Visual evidence suggests concrete cover delamination, likely initiated by rebar corrosion expansion, "
         "moisture ingress, or advancing carbonation. In-situ core sampling and chemical testing required to confirm."
     ))
     cause_lines = wrap_text_lines(cause_text, max_chars=82)
-    cause_h = max(38, len(cause_lines) * 13 + 18)
+    cause_h = max(38, len(cause_lines) * 13 + 28)
 
     p2.draw_rect(fitz.Rect(30, curr_y, 565, curr_y + cause_h), color=(0.92, 0.85, 0.80), fill=(0.99, 0.98, 0.96))
     p2.insert_text(fitz.Point(38, curr_y + 12), "Probable Degradation Mechanism (Hypothesis for Human Engineering Review):", fontsize=8.5, color=(0.6, 0.25, 0.05), fontname="helv")
     for l_idx, l in enumerate(cause_lines):
         p2.insert_text(fitz.Point(38, curr_y + 26 + l_idx * 13), l, fontsize=8.6, color=(0.25, 0.2, 0.2))
+    
+    # One-line LLM Data Source Disclosure
+    p2.insert_text(fitz.Point(38, curr_y + cause_h - 6), "* LLM Data Source Notice: Narrative synthesis generated from structured detection metadata; not an independent visual re-analysis.", fontsize=7.5, color=(0.4, 0.3, 0.2), fontname="helv")
 
-    draw_footer_banner(p2, "AI-generated narrative represents preliminary analytical advisory; in-situ verification required.", 2, 3)
+    draw_footer_banner(p2, "AI narrative generated from structured detection data; in-situ verification required.", 2, 3)
 
     # =========================================================================
     # PAGE 3: METHODOLOGY, BENCHMARKS, FOLLOW-UP & LICENSING
@@ -311,7 +309,6 @@ def generate_pdf_report(
     p3 = doc.new_page(width=595, height=842)
     draw_header_banner(p3, "METHODOLOGY, BENCHMARKS & ACTION PLAN")
 
-    # Generous top head space: Starts at y = 72 pt (26 pt below header banner)
     p3_y = 72
 
     # 1. Section: Primary Vision Segmentation Model
@@ -325,23 +322,10 @@ def generate_pdf_report(
     p3.insert_text(fitz.Point(38, p3_y + 59), "• Inference Performance: 14.2 ms model inference latency (~70.4 FPS inference throughput) on NVIDIA RTX 3050 6GB", fontsize=8.5, color=(0.2, 0.25, 0.35))
     p3.insert_text(fitz.Point(38, p3_y + 74), "• Memory Footprint: Peak VRAM = 4.70 GB (within 6 GB GPU budget) | Saved Checkpoint: 226.96 MB", fontsize=8.5, color=(0.2, 0.25, 0.35))
     
-    # Doubled vertical container gap (26 pt)
     p3_y += 80 + 26
 
-    # 2. Section: Secondary Model Comparison (YOLO11n-Seg)
-    p3.insert_text(fitz.Point(30, p3_y), "2. SECONDARY MODEL COMPARISON (YOLO11n-Seg SPEED/EDGE TRACK)", fontsize=10.5, color=(0.08, 0.16, 0.32), fontname="helv")
-    p3_y += 8
-
-    p3.draw_rect(fitz.Rect(30, p3_y, 565, p3_y + 56), color=(0.82, 0.86, 0.92), fill=(0.96, 0.97, 0.99))
-    p3.insert_text(fitz.Point(38, p3_y + 14), "• Architecture: Ultralytics YOLO11n-Seg instance segmentation (Secondary Speed/Edge Comparison Track)", fontsize=8.5, color=(0.2, 0.25, 0.35))
-    p3.insert_text(fitz.Point(38, p3_y + 30), "• Measured Benchmark: 8.75% mAP50(M) | 11.63 ms model inference latency (~86.0 FPS inference throughput)", fontsize=8.5, color=(0.2, 0.25, 0.35))
-    p3.insert_text(fitz.Point(38, p3_y + 46), "• Lightweight Footprint: Model Size = 5.71 MB | Peak VRAM = 1.51 GB (Retained strictly as an edge-oriented comparison track)", fontsize=8.5, color=(0.2, 0.25, 0.35))
-    
-    # Doubled vertical container gap (26 pt)
-    p3_y += 56 + 26
-
-    # 3. Section: Suggested Human Follow-Up & NDT
-    p3.insert_text(fitz.Point(30, p3_y), "3. SUGGESTED HUMAN FOLLOW-UP & FIELD TESTING ACTIONS", fontsize=10.5, color=(0.08, 0.16, 0.32), fontname="helv")
+    # 2. Section: Suggested Human Follow-Up & NDT
+    p3.insert_text(fitz.Point(30, p3_y), "2. SUGGESTED HUMAN FOLLOW-UP & FIELD TESTING ACTIONS", fontsize=10.5, color=(0.08, 0.16, 0.32), fontname="helv")
     p3_y += 8
 
     follow_up_txt = narrative.get("suggested_follow_up", "Detailed physical examination recommended for all CS3/CS4 priority defect locations.")
@@ -372,39 +356,37 @@ def generate_pdf_report(
         p3.insert_text(fitz.Point(48, line_cur), l, fontsize=8.5, color=(0.2, 0.25, 0.2))
         line_cur += 13
 
-    # Doubled vertical container gap (26 pt)
     p3_y += box_h + 26
 
-    # 4. Section: Limitations & Engineering Disclaimer
-    p3.insert_text(fitz.Point(30, p3_y), "4. PROTOTYPE LIMITATIONS & OPERATIONAL DISCLAIMER", fontsize=10.5, color=(0.08, 0.16, 0.32), fontname="helv")
+    # 3. Section: Limitations & Engineering Disclaimer
+    p3.insert_text(fitz.Point(30, p3_y), "3. PROTOTYPE LIMITATIONS & OPERATIONAL DISCLAIMER", fontsize=10.5, color=(0.08, 0.16, 0.32), fontname="helv")
     p3_y += 8
 
     lim_1 = wrap_text_lines("• Preliminary Visual Screening Only: Automated outputs provide advisory defect localization and prioritization.", max_chars=78)
     lim_2 = wrap_text_lines("• Domain & Resolution Limits: Potential domain shift under variable field lighting. Sub-millimeter hairline cracks require tactile gauge review.", max_chars=78)
-    lim_3 = wrap_text_lines("• Regulatory Notice: Does not constitute or replace official structural engineering certification (AASHTO / IRC / IS Standards).", max_chars=78)
+    lim_3 = wrap_text_lines("• LLM Narrative Data Source: Narrative synthesis generated from structured detection data; not an independent visual re-analysis.", max_chars=78)
+    lim_4 = wrap_text_lines("• Regulatory Notice: Does not constitute or replace official structural engineering certification (AASHTO / IRC / IS Standards).", max_chars=78)
 
-    all_lim = lim_1 + lim_2 + lim_3
+    all_lim = lim_1 + lim_2 + lim_3 + lim_4
     lim_h = 16 + len(all_lim) * 13
     p3.draw_rect(fitz.Rect(30, p3_y, 565, p3_y + lim_h), color=(0.88, 0.88, 0.92), fill=(0.97, 0.97, 0.98))
     
     l_cur = p3_y + 14
     for idx, l in enumerate(all_lim):
-        c_txt = (0.55, 0.1, 0.1) if "Regulatory Notice" in l or (idx >= len(lim_1) + len(lim_2)) else (0.25, 0.25, 0.3)
+        c_txt = (0.55, 0.1, 0.1) if "Regulatory Notice" in l or (idx >= len(lim_1) + len(lim_2) + len(lim_3)) else (0.25, 0.25, 0.3)
         p3.insert_text(fitz.Point(38, l_cur), l, fontsize=8.5, color=c_txt)
         l_cur += 13
 
-    # Doubled vertical container gap (26 pt)
     p3_y += lim_h + 26
 
-    # 5. Section: Dataset Attribution & Software Licenses
-    p3.insert_text(fitz.Point(30, p3_y), "5. DATASET ATTRIBUTION & OPEN-SOURCE LICENSING", fontsize=10.5, color=(0.08, 0.16, 0.32), fontname="helv")
+    # 4. Section: Dataset Attribution & Software Licenses
+    p3.insert_text(fitz.Point(30, p3_y), "4. DATASET ATTRIBUTION & OPEN-SOURCE LICENSING", fontsize=10.5, color=(0.08, 0.16, 0.32), fontname="helv")
     p3_y += 8
 
     lic_1 = wrap_text_lines("• Primary Dataset: dacl10k Benchmark Dataset (Roesch et al., IEEE/CVF WACV 2024), licensed under CC BY-NC 4.0 (Non-Commercial).", max_chars=78)
     lic_2 = wrap_text_lines("• Core Architecture Software Stack: PyTorch 2.13 (BSD), segmentation_models_pytorch (MIT), OpenCV (Apache-2.0), FastAPI (MIT).", max_chars=78)
-    lic_3 = wrap_text_lines("• Secondary Comparison Track: Ultralytics YOLO11n-Seg (AGPL-3.0 / Commercial License).", max_chars=78)
 
-    all_lic = lic_1 + lic_2 + lic_3
+    all_lic = lic_1 + lic_2
     lic_h = 16 + len(all_lic) * 13
     p3.draw_rect(fitz.Rect(30, p3_y, 565, p3_y + lic_h), color=(0.85, 0.88, 0.92), fill=(0.96, 0.97, 0.99))
     
