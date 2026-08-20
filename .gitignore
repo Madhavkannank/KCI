@@ -1,6 +1,7 @@
 # Large Datasets & Model Checkpoints
 data/
-checkpoints/
+checkpoints/*.pt
+checkpoints/*.onnx
 runs/
 
 # Environment & Secret Keys
