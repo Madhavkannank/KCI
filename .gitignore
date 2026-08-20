@@ -1,11 +1,65 @@
+# Large Datasets & Model Checkpoints
 data/
 checkpoints/
-node_modules/
-dist/
+runs/
+
+# Environment & Secret Keys
+.env
+.env.local
+.env.*.local
+
+# Python Caches & Build Artifacts
 __pycache__/
-*.pyc
-*.npz
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Node.js & Frontend Build Artifacts
+node_modules/
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+.npm
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Generated Output Documents & Media
 *.png
 *.jpg
+*.jpeg
 *.pdf
-.env
+*.npz
+*.log
+
+# OS & IDE Junk
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+*.swo
