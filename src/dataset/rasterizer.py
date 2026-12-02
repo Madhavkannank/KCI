@@ -6,8 +6,8 @@ from src.dataset import (
     TARGET_CLASSES,
     RASTER_PRIORITY,
     IGNORE_INDEX,
-    DEFECT_15_CLASSES,
-    DACL10K_14_DEFECT_CLASSES,
+    ALL_20_CLASSES,
+    DACL10K_19_CLASSES,
 )
 
 
@@ -19,17 +19,6 @@ def rasterize_shapes(
 ) -> Tuple[np.ndarray, np.ndarray]:
     """
     Rasterizes Labelme JSON polygon shapes into segmentation masks.
-
-    Args:
-        json_data: Parsed Labelme JSON annotation dictionary.
-        ignore_nontarget: If True, non-target dacl10k classes are mapped to IGNORE_INDEX (255).
-                          If False, non-target classes are collapsed to Background (0).
-        target_classes: Optional list of target class names. Defaults to legacy 4-class TARGET_CLASSES.
-        raster_priority: Optional priority order for single-channel semantic mask overwrites.
-
-    Returns:
-        semantic_mask: Single channel np.ndarray [H, W] with class indices 0..C (and 255 for ignore).
-        multi_mask: C-channel np.ndarray [C, H, W] binary masks for target_classes.
     """
     height = json_data.get("imageHeight", 0)
     width = json_data.get("imageWidth", 0)
@@ -52,7 +41,6 @@ def rasterize_shapes(
     shapes = json_data.get("shapes", [])
     target_set = set(classes)
 
-    # Step 1: Handle non-target classes first if ignore_nontarget is enabled
     if ignore_nontarget:
         for s in shapes:
             label = s.get("label", "")
@@ -62,7 +50,6 @@ def rasterize_shapes(
                     pts = np.array(points, dtype=np.int32)
                     cv2.fillPoly(semantic_mask, [pts], IGNORE_INDEX)
 
-    # Step 2: Rasterize target classes in defined priority order
     for target_class in priority:
         if target_class not in target_set:
             continue
@@ -87,16 +74,16 @@ def rasterize_dacl10k_multilabel(
 ) -> Tuple[np.ndarray, np.ndarray]:
     """
     Rasterizes dacl10k Labelme JSON into overlap-preserving multi-label binary masks [C, H, W]
-    plus a per-class validity vector [C] (1 for dacl10k-annotated classes, 0 for external-only classes
-    such as Vegetation).
+    plus a per-class validity vector [C] (1 for all 19 dacl10k classes, 0 for external-only
+    classes such as Vegetation).
     """
-    classes = list(target_classes) if target_classes is not None else list(DEFECT_15_CLASSES)
+    classes = list(target_classes) if target_classes is not None else list(ALL_20_CLASSES)
     _, multi_mask = rasterize_shapes(
         json_data,
         ignore_nontarget=False,
         target_classes=classes,
         raster_priority=classes,
     )
-    dacl_set = set(DACL10K_14_DEFECT_CLASSES)
+    dacl_set = set(DACL10K_19_CLASSES)
     valid_mask = np.array([1.0 if c in dacl_set else 0.0 for c in classes], dtype=np.float32)
     return multi_mask, valid_mask

@@ -1,7 +1,9 @@
 """
 Dataset module for KCI infrastructure defect detection.
-Supports both the legacy 4-class dacl10k subset and the upgraded 15-class
-multi-dataset defect taxonomy (Option 2).
+Supports:
+  - 4cls: Legacy 4-class dacl10k subset (EXP-001..EXP-004)
+  - 15cls: 15 defect-only classes (14 dacl10k defects + Vegetation)
+  - 20cls: Full Option 1 schema (14 dacl10k defects + 5 bridge components + Vegetation)
 """
 
 # Legacy 4-class schema (kept for backward compatibility with EXP-001..EXP-004)
@@ -19,7 +21,7 @@ IGNORE_INDEX = 255
 # Severity hierarchy for single-channel rasterization (higher index takes precedence)
 RASTER_PRIORITY = ["Rust", "Crack", "Spalling", "ExposedRebars"]
 
-# Upgraded Option 2: 15 Defect-Only Classes (14 dacl10k defect classes + Vegetation from S2DS)
+# 14 dacl10k structural defect classes
 DACL10K_14_DEFECT_CLASSES = [
     "Crack",
     "ACrack",
@@ -37,9 +39,7 @@ DACL10K_14_DEFECT_CLASSES = [
     "Graffiti",
 ]
 
-DEFECT_15_CLASSES = DACL10K_14_DEFECT_CLASSES + ["Vegetation"]
-
-# Non-defect bridge hardware classes in dacl10k (excluded in Option 2 defect-only mode)
+# 5 dacl10k bridge component / hardware classes
 DACL10K_HARDWARE_CLASSES = [
     "Bearing",
     "EJoint",
@@ -48,11 +48,22 @@ DACL10K_HARDWARE_CLASSES = [
     "PEquipment",
 ]
 
+DACL10K_19_CLASSES = DACL10K_14_DEFECT_CLASSES + DACL10K_HARDWARE_CLASSES
+
+# 15 defect-only classes (14 dacl10k defects + Vegetation from S2DS)
+DEFECT_15_CLASSES = DACL10K_14_DEFECT_CLASSES + ["Vegetation"]
+
+# Full 20-class schema (14 dacl10k defects + Vegetation + 5 bridge components)
+ALL_20_CLASSES = DEFECT_15_CLASSES + DACL10K_HARDWARE_CLASSES
+
 DEFECT_15_TO_IDX = {name: idx for idx, name in enumerate(DEFECT_15_CLASSES)}
 IDX_TO_DEFECT_15 = {idx: name for idx, name in enumerate(DEFECT_15_CLASSES)}
 
-# BGR colors for OpenCV overlay rendering (15 defect classes)
-DEFECT_15_COLORS_BGR = {
+ALL_20_TO_IDX = {name: idx for idx, name in enumerate(ALL_20_CLASSES)}
+IDX_TO_ALL_20 = {idx: name for idx, name in enumerate(ALL_20_CLASSES)}
+
+# BGR colors for OpenCV overlay rendering (all 20 classes)
+ALL_20_COLORS_BGR = {
     "Crack": (48, 59, 255),          # Red/Coral
     "ACrack": (85, 45, 255),         # Crimson
     "Spalling": (0, 204, 255),       # Yellow
@@ -68,17 +79,28 @@ DEFECT_15_COLORS_BGR = {
     "Restformwork": (180, 180, 180), # Silver
     "Graffiti": (255, 0, 180),       # Violet
     "Vegetation": (60, 200, 60),     # Green
+    # Bridge components (subtle cool tones)
+    "Bearing": (255, 220, 100),      # Light Cyan
+    "EJoint": (220, 255, 120),       # Mint
+    "Drainage": (255, 160, 120),     # Sky
+    "JTape": (200, 220, 255),        # Cream
+    "PEquipment": (160, 160, 200),   # Muted Rose
 }
 
-DEFECT_15_COLORS_HEX = {
+DEFECT_15_COLORS_BGR = {k: ALL_20_COLORS_BGR[k] for k in DEFECT_15_CLASSES}
+
+ALL_20_COLORS_HEX = {
     name: f"#{r:02x}{g:02x}{b:02x}"
-    for name, (b, g, r) in DEFECT_15_COLORS_BGR.items()
+    for name, (b, g, r) in ALL_20_COLORS_BGR.items()
 }
+DEFECT_15_COLORS_HEX = {k: ALL_20_COLORS_HEX[k] for k in DEFECT_15_CLASSES}
 
 
-def get_target_classes(mode: str = "15cls"):
+def get_target_classes(mode: str = "20cls"):
     if mode in ("4cls", "legacy", "4"):
         return list(TARGET_CLASSES)
     if mode in ("15cls", "option2", "15"):
         return list(DEFECT_15_CLASSES)
+    if mode in ("20cls", "option1", "20"):
+        return list(ALL_20_CLASSES)
     raise ValueError(f"Unknown class schema mode: {mode}")

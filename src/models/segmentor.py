@@ -41,6 +41,10 @@ class DefectSegmentor(nn.Module):
     SUPPORTED_ARCHS = {
         "Segformer": "Segformer",
         "segformer": "Segformer",
+        "UPerNet": "UPerNet",
+        "upernet": "UPerNet",
+        "DPT": "DPT",
+        "dpt": "DPT",
         "FPN": "FPN",
         "fpn": "FPN",
         "UnetPlusPlus": "UnetPlusPlus",

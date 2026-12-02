@@ -1,8 +1,16 @@
 import numpy as np
 import cv2
 from typing import Dict, Any, List, Optional
-from src.dataset import TARGET_CLASSES, CLASS_TO_IDX, DEFECT_15_CLASSES
-from src.risk_engine.rules import SEVERITY_WEIGHTS, COMPOUND_MUTIPLIER, get_condition_state
+from src.dataset import TARGET_CLASSES, CLASS_TO_IDX, ALL_20_CLASSES
+from src.risk_engine.rules import (
+    SEVERITY_WEIGHTS,
+    COMPONENT_CLASSES,
+    COMPONENT_MULTIPLIERS,
+    COSMETIC_CLASSES,
+    COSMETIC_CLASS_CAP,
+    COMPOUND_MUTIPLIER,
+    get_condition_state,
+)
 
 
 def evaluate_defect_risk(
@@ -14,18 +22,19 @@ def evaluate_defect_risk(
     """
     Evaluates segmented defect mask to compute deterministic risk scores, condition state, and defect priority.
 
-    Supports both:
-      - 2D single-label mask [H, W] with class indices (0: BG, 1..C: target classes)
-      - 3D multi-label binary mask [C, H, W] where overlapping defects are preserved per channel
+    Supports:
+      - 2D single-label mask [H, W] (legacy 4-class mode)
+      - 3D multi-label binary mask [C, H, W] (15-class defect-only or 20-class component-aware mode)
 
-    Single Linear Weighting Model:
-    - Unweighted Extent Index: S_i = min(100.0, Confidence_i * sqrt(Area_Ratio_i) * 1000.0)
-    - Region Risk Score: R_i = S_i * Severity_Weight_i (Linear weight applied ONCE)
-    - Composite Risk Score: R_comp = min(100.0, sum(R_i) * Compounding_Factor)
+    In 3D multi-label mode:
+      - Bridge component channels (Bearing, EJoint, Drainage, JTape, PEquipment) are NOT scored as defects;
+        instead, overlapping defects inherit a component criticality multiplier and `affected_component`.
+      - Per-class diminishing-returns aggregation + cosmetic class cap prevents 15-30 minor regions
+        from saturating every weathered bridge at CS4 (100.0).
     """
     is_multilabel = (mask.ndim == 3)
     if class_names is None:
-        active_classes = list(DEFECT_15_CLASSES) if is_multilabel else list(TARGET_CLASSES)
+        active_classes = list(ALL_20_CLASSES) if is_multilabel else list(TARGET_CLASSES)
     else:
         active_classes = list(class_names)
 
@@ -38,10 +47,22 @@ def evaluate_defect_risk(
         height, width = mask.shape[:2]
     total_image_pixels = float(height * width)
 
+    # Extract component masks if present in 3D multi-label mask
+    component_masks: Dict[str, np.ndarray] = {}
+    if is_multilabel:
+        for idx, cls_name in enumerate(active_classes):
+            if cls_name in COMPONENT_CLASSES and idx < mask.shape[0]:
+                comp_bin = (mask[idx] > 0)
+                if np.any(comp_bin):
+                    component_masks[cls_name] = comp_bin
+
     defects = []
-    detected_classes = set()
+    detected_defect_classes = set()
 
     for idx, cls_name in enumerate(active_classes):
+        if cls_name in COMPONENT_CLASSES:
+            continue
+
         if is_multilabel:
             if idx >= mask.shape[0]:
                 continue
@@ -54,11 +75,11 @@ def evaluate_defect_risk(
         if pixel_count < min_area_pixels:
             continue
 
-        detected_classes.add(cls_name)
+        detected_defect_classes.add(cls_name)
         confidence = float(confidences.get(cls_name, 0.85))
         severity_weight = SEVERITY_WEIGHTS.get(cls_name, 0.20)
 
-        num_labels, _, stats, centroids = cv2.connectedComponentsWithStats(binary_mask)
+        num_labels, labels, stats, centroids = cv2.connectedComponentsWithStats(binary_mask)
 
         for i in range(1, num_labels):
             comp_area = int(stats[i, cv2.CC_STAT_AREA])
@@ -71,9 +92,23 @@ def evaluate_defect_risk(
             h = int(stats[i, cv2.CC_STAT_HEIGHT])
             cx, cy = float(centroids[i][0]), float(centroids[i][1])
 
+            # Check overlap with bridge components (Bearing, EJoint, Drainage, etc.)
+            affected_component = None
+            comp_mult = 1.0
+            if component_masks:
+                region_slice = (labels[y:y + h, x:x + w] == i)
+                best_overlap = 0
+                for comp_name, comp_bin in component_masks.items():
+                    overlap = int(np.sum(region_slice & comp_bin[y:y + h, x:x + w]))
+                    if overlap > best_overlap:
+                        best_overlap = overlap
+                        affected_component = comp_name
+                if affected_component is not None:
+                    comp_mult = COMPONENT_MULTIPLIERS.get(affected_component, 1.0)
+
             comp_ratio = comp_area / total_image_pixels
             extent_index = float(np.clip(confidence * np.sqrt(comp_ratio) * 1000.0, 1.0, 100.0))
-            comp_risk = float(np.clip(extent_index * severity_weight, 0.1, 100.0))
+            comp_risk = float(np.clip(extent_index * severity_weight * comp_mult, 0.1, 100.0))
 
             defects.append({
                 "defect_type": cls_name,
@@ -85,12 +120,29 @@ def evaluate_defect_risk(
                 "bounding_box": {"x": x, "y": y, "width": w, "height": h},
                 "centroid": {"x": round(cx, 1), "y": round(cy, 1)},
                 "risk_score": round(comp_risk, 1),
+                "affected_component": affected_component,
             })
 
-    has_co_occurrence = len(detected_classes) >= 2
+    structural_detected = [c for c in detected_defect_classes if c not in COSMETIC_CLASSES]
+    has_co_occurrence = len(structural_detected) >= 2 if is_multilabel else (len(detected_defect_classes) >= 2)
     compounding_factor = COMPOUND_MUTIPLIER if has_co_occurrence else 1.00
 
-    raw_score = sum(d["risk_score"] for d in defects) * compounding_factor
+    if is_multilabel:
+        # Per-class diminishing-returns aggregation + cosmetic cap to prevent CS4 saturation
+        by_class: Dict[str, List[float]] = {}
+        for d in defects:
+            by_class.setdefault(d["defect_type"], []).append(d["risk_score"])
+        raw_score = 0.0
+        for cls_name, scores in by_class.items():
+            scores_sorted = sorted(scores, reverse=True)
+            cls_total = scores_sorted[0] + 0.25 * sum(scores_sorted[1:])
+            if cls_name in COSMETIC_CLASSES:
+                cls_total = min(cls_total, COSMETIC_CLASS_CAP)
+            raw_score += cls_total
+        raw_score *= compounding_factor
+    else:
+        raw_score = sum(d["risk_score"] for d in defects) * compounding_factor
+
     overall_risk_score = round(float(np.clip(raw_score, 0.0, 100.0)), 1)
     condition_info = get_condition_state(overall_risk_score)
 
@@ -98,8 +150,9 @@ def evaluate_defect_risk(
 
     for rank, d in enumerate(prioritized_defects, 1):
         d["inspection_priority"] = rank
+        comp_note = f" on {d['affected_component']}" if d.get("affected_component") else ""
         d["priority_rationale"] = (
-            f"Rank #{rank}: {d['defect_type']} covering {d['area_percentage']}% of area "
+            f"Rank #{rank}: {d['defect_type']}{comp_note} covering {d['area_percentage']}% of area "
             f"with confidence {d['confidence']*100:.0f}% (Severity Weight {d['severity_weight']})."
         )
 

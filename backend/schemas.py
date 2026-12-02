@@ -1,6 +1,7 @@
 from pydantic import BaseModel
 from typing import List, Dict, Any, Optional
 
+
 class DefectItem(BaseModel):
     defect_type: str
     area_pixels: int
@@ -12,6 +13,8 @@ class DefectItem(BaseModel):
     risk_score: float
     inspection_priority: int
     priority_rationale: str
+    affected_component: Optional[str] = None
+
 
 class RiskAssessmentResponse(BaseModel):
     overall_risk_score: float
@@ -29,9 +32,13 @@ class RiskAssessmentResponse(BaseModel):
     original_image_base64: Optional[str] = None
     ai_engineering_narrative: Optional[Dict[str, Any]] = None
 
+
 class HealthResponse(BaseModel):
     status: str
     gpu_available: bool
     gpu_name: Optional[str] = None
     pytorch_version: str
     model_loaded: bool
+    architecture: Optional[str] = None
+    encoder_name: Optional[str] = None
+    num_classes: Optional[int] = None

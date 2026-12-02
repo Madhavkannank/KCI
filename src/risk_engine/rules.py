@@ -1,11 +1,12 @@
 """
-AASHTO / FHWA informed defect severity weights and condition state mappings.
-Supports both the legacy 4-class subset and the expanded 15-class defect taxonomy.
+AASHTO / FHWA informed defect severity weights, component multipliers, and condition state mappings.
+Supports legacy 4-class, 15-class defect-only, and 20-class component-aware taxonomies.
 """
 
-# Base Severity Weights (0.0 to 1.0)
+from src.dataset import DACL10K_HARDWARE_CLASSES
+
+# Base Severity Weights (0.0 to 1.0) for the 15 defect classes
 SEVERITY_WEIGHTS = {
-    # Critical structural / section-loss defects
     "ExposedRebars": 0.35,  # Structural section loss, active corrosion hazard
     "Spalling": 0.30,       # Delamination / loss of concrete cover
     "Hollowareas": 0.28,    # Subsurface delamination prior to spalling
@@ -23,6 +24,21 @@ SEVERITY_WEIGHTS = {
     "Graffiti": 0.02,       # Cosmetic surface vandalism
 }
 
+COMPONENT_CLASSES = set(DACL10K_HARDWARE_CLASSES)
+
+# Component criticality multipliers when a defect overlaps a bridge component
+COMPONENT_MULTIPLIERS = {
+    "Bearing": 1.35,
+    "EJoint": 1.35,
+    "Drainage": 1.20,
+    "JTape": 1.20,
+    "PEquipment": 1.05,
+}
+
+# Cosmetic / non-structural surface classes capped so they cannot push a bridge into CS4 Severe
+COSMETIC_CLASSES = {"Weathering", "Graffiti", "Restformwork"}
+COSMETIC_CLASS_CAP = 15.0
+
 # Multi-defect compounding multiplier
 COMPOUND_MUTIPLIER = 1.20
 
@@ -36,9 +52,6 @@ CONDITION_STATES = [
 
 
 def get_condition_state(risk_score: float) -> dict:
-    """
-    Returns the Condition State dict (state, rating, priority) for a given risk score (0-100).
-    """
     score = max(0.0, min(100.0, risk_score))
     for cs in CONDITION_STATES:
         if cs["min_score"] <= score <= cs["max_score"]:

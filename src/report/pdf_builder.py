@@ -258,9 +258,9 @@ def generate_pdf_report(
     p2.draw_rect(fitz.Rect(30, curr_y, 565, curr_y + formula_h), color=(0.82, 0.86, 0.92), fill=(0.95, 0.97, 0.99))
     
     p2.insert_text(fitz.Point(38, curr_y + 14), "• Extent Index: Si = min(100, Confidence_i x sqrt(Ar_i) x 1000)", fontsize=8.5, color=(0.2, 0.25, 0.35))
-    p2.insert_text(fitz.Point(38, curr_y + 28), "• Region Risk Score: Ri = Si x W_di (Single linear weight applied once; Exposed Rebar: 0.35, Spall: 0.30, Crack: 0.20, Rust: 0.15)", fontsize=8.5, color=(0.2, 0.25, 0.35))
-    p2.insert_text(fitz.Point(38, curr_y + 42), "• Compounding Co-occurrence Multiplier: C_mult = 1.20x when multiple severe defect classes interact", fontsize=8.5, color=(0.2, 0.25, 0.35))
-    p2.insert_text(fitz.Point(38, curr_y + 56), "• Composite Overall Risk Score: R = min(100, Sum[ Ri ] x C_mult )", fontsize=8.5, color=(0.1, 0.15, 0.35), fontname="helv")
+    p2.insert_text(fitz.Point(38, curr_y + 28), "• Region Risk Score: Ri = Si x W_di x C_comp (Component multiplier: Bearing/EJoint 1.35x, Drainage/JTape 1.20x)", fontsize=8.5, color=(0.2, 0.25, 0.35))
+    p2.insert_text(fitz.Point(38, curr_y + 42), "• Compounding Co-occurrence Multiplier: C_mult = 1.20x when 2+ structural defect classes co-occur", fontsize=8.5, color=(0.2, 0.25, 0.35))
+    p2.insert_text(fitz.Point(38, curr_y + 56), "• Composite Overall Risk Score: R = min(100, Sum_class[ max(Ri) + 0.25*Sum(other Ri) ] x C_mult )", fontsize=8.5, color=(0.1, 0.15, 0.35), fontname="helv")
     p2.insert_text(fitz.Point(38, curr_y + 70), "• AASHTO Condition States: CS1 Good (0-20), CS2 Fair (20-45), CS3 Poor (45-75), CS4 Severe (>=75)", fontsize=8.5, color=(0.2, 0.25, 0.35))
 
     curr_y += formula_h + 28
@@ -312,15 +312,15 @@ def generate_pdf_report(
     p3_y = 72
 
     # 1. Section: Primary Vision Segmentation Model
-    p3.insert_text(fitz.Point(30, p3_y), "1. PRIMARY INSPECTION AI (FPN + EFFICIENTNET-B4)", fontsize=10.5, color=(0.08, 0.16, 0.32), fontname="helv")
+    p3.insert_text(fitz.Point(30, p3_y), "1. PRIMARY VISION SEGMENTATION & COMPONENT-AWARE ENGINE", fontsize=10.5, color=(0.08, 0.16, 0.32), fontname="helv")
     p3_y += 8
 
     p3.draw_rect(fitz.Rect(30, p3_y, 565, p3_y + 80), color=(0.82, 0.86, 0.92), fill=(0.96, 0.97, 0.99))
-    p3.insert_text(fitz.Point(38, p3_y + 14), "• Architecture: Feature Pyramid Network (FPN) + EfficientNet-B4 Backbone (PyTorch 2.13, 640x640 input resolution)", fontsize=8.5, color=(0.2, 0.25, 0.35))
-    p3.insert_text(fitz.Point(38, p3_y + 29), "• Measured Validation Benchmark: 42.15% mIoU on 975 held-out dacl10k validation images", fontsize=8.5, color=(0.1, 0.2, 0.45), fontname="helv")
-    p3.insert_text(fitz.Point(38, p3_y + 44), "• Per-Class Validation IoU: Rust: 48.86% | Spalling: 46.48% | Exposed Rebars: 38.69% | Crack: 34.58%", fontsize=8.5, color=(0.2, 0.25, 0.35))
-    p3.insert_text(fitz.Point(38, p3_y + 59), "• Inference Performance: 14.2 ms model inference latency (~70.4 FPS inference throughput) on NVIDIA RTX 3050 6GB", fontsize=8.5, color=(0.2, 0.25, 0.35))
-    p3.insert_text(fitz.Point(38, p3_y + 74), "• Memory Footprint: Peak VRAM = 4.70 GB (within 6 GB GPU budget) | Saved Checkpoint: 226.96 MB", fontsize=8.5, color=(0.2, 0.25, 0.35))
+    p3.insert_text(fitz.Point(38, p3_y + 14), "• Architecture: Multi-Label Semantic Segmentation (SegFormer MiT-B5 / FPN-EfficientNet-B4 fallback)", fontsize=8.5, color=(0.2, 0.25, 0.35))
+    p3.insert_text(fitz.Point(38, p3_y + 29), "• Taxonomy: 15 Structural Defect Classes + 5 Bridge Component Classes (Bearing, EJoint, Drainage, JTape, PEquipment)", fontsize=8.5, color=(0.1, 0.2, 0.45), fontname="helv")
+    p3.insert_text(fitz.Point(38, p3_y + 44), "• Inference Mode: Sliding-window tiled inference (25% overlap) preserving hairline cracks on high-res imagery", fontsize=8.5, color=(0.2, 0.25, 0.35))
+    p3.insert_text(fitz.Point(38, p3_y + 59), "• Training Data: dacl10k v2 (19 classes) + S2DS + VT Corrosion + DeepCrack + Concrete Crack Seg + Pseudo-Bridge", fontsize=8.5, color=(0.2, 0.25, 0.35))
+    p3.insert_text(fitz.Point(38, p3_y + 74), "• Risk Engine: Deterministic AASHTO-informed scoring with component overlap multipliers & cosmetic caps", fontsize=8.5, color=(0.2, 0.25, 0.35))
     
     p3_y += 80 + 26
 

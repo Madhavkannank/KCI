@@ -1,0 +1,36 @@
+experiment:
+  id: EXP-008
+  name: SegFormer_MiT-B5_20Cls_TPUv5e1
+  seed: 42
+
+dataset:
+  manifest: /content/kci_data/unified_manifest.jsonl
+  data_root: /content/kci_data
+  class_mode: 20cls
+  multi_label: true
+  balanced_sampler: true
+
+model:
+  architecture: Segformer
+  encoder: mit_b5
+  encoder_weights: imagenet
+  in_channels: 3
+  num_classes: 20
+
+training:
+  epochs: 60
+  warmup_epochs: 5
+  batch_size: 8
+  accum_steps: 2
+  learning_rate: 0.00012
+  image_size: [768, 768]
+  num_workers: 2
+  threshold: 0.45
+  tta: true
+  tune_thresholds: true
+  checkpoint_dir: /content/checkpoints
+  checkpoint_name: segformer_mit_b5_20cls_best.pth
+  drive_backup_dir: /content/drive/MyDrive/KCI_Checkpoints
+
+hardware:
+  accelerator: Google Colab v5e-1 TPU / Cloud GPU (16GB+ HBM/VRAM)

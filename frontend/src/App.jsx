@@ -17,7 +17,30 @@ const CLASS_COLORS = {
   Restformwork: '#b4b4b4',
   Graffiti: '#b400ff',
   Vegetation: '#3cc83c',
+  Bearing: '#64dcff',
+  EJoint: '#78ffdc',
+  Drainage: '#78a0ff',
+  JTape: '#ffdcc8',
+  PEquipment: '#c8a0a0',
 };
+
+const DEFECT_LEGEND = [
+  { name: 'ExposedRebars', label: 'Exposed Rebars', weight: '0.35' },
+  { name: 'Spalling', label: 'Spalling', weight: '0.30' },
+  { name: 'Hollowareas', label: 'Hollow Areas', weight: '0.28' },
+  { name: 'Cavity', label: 'Cavity', weight: '0.28' },
+  { name: 'WConccor', label: 'Washout / Conc. Corr.', weight: '0.26' },
+  { name: 'ACrack', label: 'Alligator Crack', weight: '0.24' },
+  { name: 'Crack', label: 'Crack', weight: '0.20' },
+  { name: 'Rockpocket', label: 'Rockpocket', weight: '0.18' },
+  { name: 'Rust', label: 'Rust', weight: '0.15' },
+  { name: 'Efflorescence', label: 'Efflorescence', weight: '0.12' },
+  { name: 'Wetspot', label: 'Wetspot', weight: '0.12' },
+  { name: 'Vegetation', label: 'Vegetation', weight: '0.10' },
+  { name: 'Weathering', label: 'Weathering', weight: '0.08' },
+  { name: 'Restformwork', label: 'Restformwork', weight: '0.06' },
+  { name: 'Graffiti', label: 'Graffiti', weight: '0.02' },
+];
 
 export default function App() {
   const [selectedFile, setSelectedFile] = useState(null);
@@ -262,7 +285,11 @@ export default function App() {
           </div>
           <div className="status-pill">
             <Activity size={14} />
-            <span>Baseline: FPN-EfficientNet-B4</span>
+            <span>
+              {healthStatus?.architecture
+                ? `${healthStatus.architecture}-${healthStatus.encoder_name} (${healthStatus.num_classes || 20} cls)`
+                : 'FPN-EfficientNet-B4'}
+            </span>
           </div>
           <div className="status-pill">
             <div className={`status-dot ${healthStatus ? 'active' : ''}`} />
@@ -301,40 +328,18 @@ export default function App() {
           <div className="card">
             <div className="panel-title" style={{ fontSize: '13px' }}>
               <Layers size={14} />
-              <span>Target Defect Legend</span>
-            </div>
-            
-            <div className="class-filter-item">
-              <div className="class-badge">
-                <div className="color-indicator" style={{ background: 'var(--color-crack)' }} />
-                <span>Crack</span>
-              </div>
-              <span className="priority-rank">Severity 0.20</span>
+              <span>Target Defect Legend (15 Defects)</span>
             </div>
 
-            <div className="class-filter-item">
-              <div className="class-badge">
-                <div className="color-indicator" style={{ background: 'var(--color-rust)' }} />
-                <span>Rust</span>
+            {DEFECT_LEGEND.map((item) => (
+              <div className="class-filter-item" key={item.name}>
+                <div className="class-badge">
+                  <div className="color-indicator" style={{ background: CLASS_COLORS[item.name] }} />
+                  <span>{item.label}</span>
+                </div>
+                <span className="priority-rank">Severity {item.weight}</span>
               </div>
-              <span className="priority-rank">Severity 0.15</span>
-            </div>
-
-            <div className="class-filter-item">
-              <div className="class-badge">
-                <div className="color-indicator" style={{ background: 'var(--color-spalling)' }} />
-                <span>Spalling</span>
-              </div>
-              <span className="priority-rank">Severity 0.30</span>
-            </div>
-
-            <div className="class-filter-item">
-              <div className="class-badge">
-                <div className="color-indicator" style={{ background: 'var(--color-rebars)' }} />
-                <span>Exposed Rebars</span>
-              </div>
-              <span className="priority-rank">Severity 0.35</span>
-            </div>
+            ))}
           </div>
         </aside>
 

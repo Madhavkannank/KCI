@@ -1,13 +1,15 @@
 """
-Dataset Preparation & Google Drive / Colab T4 Staging Pipeline for KCI (Option 2: 15 Defect Classes).
+Dataset Preparation & Google Drive / Colab Cloud Staging Pipeline for KCI (Option 1: 20 Classes).
 
-Memory-safe design for Google Colab Free (12.7 GB RAM, 2 vCPUs):
-  - Supports `--dataset <name>` + `--append` so each dataset can be processed in its own Colab cell
-    with `gc.collect()` in between.
-  - Pre-resizes oversized images/masks (`--max-side 1024`) so DataLoader workers never OOM on 4K photos.
-  - Case-insensitive recursive image/mask discovery (`Images`/`images`, `Masks`/`masks`, `*_lab`, `*_mask`).
-  - Handles VT Corrosion RGB/grayscale masks (`nonzero_class="Rust"`), S2DS indexed or RGB masks,
-    dacl10k Labelme JSONs (bit-packed `.npz`), and binary crack datasets.
+Pure bridge/concrete domain selection by default:
+  - dacl10k v2 (19 classes: 14 defects + 5 bridge components)
+  - S2DS (Crack, Spalling, Rust/Corrosion, Efflorescence, Vegetation)
+  - VT Corrosion (Rust condition states)
+  - DeepCrack, Concrete Crack Seg, CCNY CSSC, Corrosion & Spalling
+
+Road-asphalt / synthetic-repeat datasets (CrackSeg9k, Crack500, CConCrack) are excluded
+from default `"all"` ingestion to prevent asphalt false positives, and can be opted in
+explicitly via `--include-asphalt` or `--dataset <name>`.
 """
 
 import argparse
@@ -22,11 +24,22 @@ import cv2
 import numpy as np
 from tqdm import tqdm
 
-from src.dataset import DEFECT_15_CLASSES, DACL10K_14_DEFECT_CLASSES
+from src.dataset import ALL_20_CLASSES, DACL10K_19_CLASSES
 from src.dataset.rasterizer import rasterize_dacl10k_multilabel
 from src.dataset.unified_dataset import pack_multilabel_mask
 
 IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".bmp", ".webp"}
+
+CORE_BRIDGE_DATASETS = {
+    "dacl10k",
+    "s2ds",
+    "vt_corrosion",
+    "deepcrack",
+    "concrete_crack_seg",
+    "ccny_cssc",
+    "corrosion_spalling",
+}
+ASPHALT_OR_SYNTHETIC_DATASETS = {"crackseg9k", "crack500", "cconcrack"}
 
 
 def _resize_pair_if_needed(
@@ -35,10 +48,6 @@ def _resize_pair_if_needed(
     out_img_path: Path,
     max_side: int,
 ) -> Tuple[Path, Optional[np.ndarray], Tuple[int, int]]:
-    """
-    Reads `img_path`, resizes (preserving aspect ratio) if max(H, W) > max_side,
-    writes resized JPEG to `out_img_path` if resized, and returns (final_img_path, resized_mask, (h, w)).
-    """
     img = cv2.imread(str(img_path))
     if img is None:
         raise RuntimeError(f"Failed to read image: {img_path}")
@@ -52,7 +61,6 @@ def _resize_pair_if_needed(
         cv2.imwrite(str(out_img_path), img, [cv2.IMWRITE_JPEG_QUALITY, 92])
         if mask_arr is not None:
             if mask_arr.ndim == 3 and mask_arr.shape[0] <= 32:
-                # [C, H, W]
                 mask_arr = np.stack(
                     [cv2.resize(mask_arr[c], (new_w, new_h), interpolation=cv2.INTER_NEAREST) for c in range(mask_arr.shape[0])],
                     axis=0,
@@ -63,19 +71,7 @@ def _resize_pair_if_needed(
     return img_path, mask_arr, (h, w)
 
 
-def _find_dir_ci(root: Path, names: Tuple[str, ...]) -> Optional[Path]:
-    """Case-insensitive search for a subdirectory matching any name in `names`."""
-    if not root.exists():
-        return None
-    lower_names = {n.lower() for n in names}
-    for p in sorted(root.rglob("*")):
-        if p.is_dir() and p.name.lower() in lower_names:
-            return p
-    return None
-
-
 def _index_masks_by_stem(masks_root: Path) -> Dict[str, Path]:
-    """Builds a stem -> mask_path lookup stripping common suffixes like _mask, _lab, _gt."""
     lookup: Dict[str, Path] = {}
     if not masks_root.exists():
         return lookup
@@ -94,11 +90,6 @@ def _index_masks_by_stem(masks_root: Path) -> Dict[str, Path]:
 
 
 def _collect_image_mask_pairs(ds_dir: Path) -> List[Tuple[Path, Path]]:
-    """
-    Finds (image_path, mask_path) pairs across common dataset layouts:
-      - images/ + masks/ (any case: Images/Masks, img/lab, train_img/train_lab)
-      - flat folder with *_lab.* or *_mask.* alongside images
-    """
     pairs: List[Tuple[Path, Path]] = []
     if not ds_dir.exists():
         return pairs
@@ -125,7 +116,6 @@ def _collect_image_mask_pairs(ds_dir: Path) -> List[Tuple[Path, Path]]:
         if pairs:
             return pairs
 
-    # Fallback: flat directory with *_lab / *_mask naming
     all_imgs = [p for p in sorted(ds_dir.rglob("*")) if p.is_file() and p.suffix.lower() in IMAGE_EXTS]
     mask_lookup = _index_masks_by_stem(ds_dir)
     for img_p in all_imgs:
@@ -144,7 +134,7 @@ def ingest_dacl10k(
     max_side: int = 1024,
     splits: Tuple[str, ...] = ("train", "validation"),
 ) -> List[Dict[str, Any]]:
-    """Converts dacl10k Labelme JSONs into bit-packed 15-channel .npz masks (with optional image resize)."""
+    """Converts dacl10k Labelme JSONs into bit-packed 20-channel .npz masks (all 19 dacl10k classes valid)."""
     records: List[Dict[str, Any]] = []
     root = dacl_root / "dacl10k_v2_devphase" if (dacl_root / "dacl10k_v2_devphase").exists() else dacl_root
 
@@ -174,12 +164,12 @@ def ingest_dacl10k(
             present = sorted({
                 s.get("label", "")
                 for s in data.get("shapes", [])
-                if s.get("label", "") in DACL10K_14_DEFECT_CLASSES
+                if s.get("label", "") in DACL10K_19_CLASSES
             })
 
             final_img_p = resized_img_p if resized_img_p.exists() else img_p
             if not npz_p.exists():
-                multi_mask, _ = rasterize_dacl10k_multilabel(data, target_classes=DEFECT_15_CLASSES)
+                multi_mask, _ = rasterize_dacl10k_multilabel(data, target_classes=ALL_20_CLASSES)
                 final_img_p, multi_mask, _ = _resize_pair_if_needed(img_p, multi_mask, resized_img_p, max_side)
                 packed, shape = pack_multilabel_mask(multi_mask)
                 np.savez_compressed(str(npz_p), packed_mask=packed, shape=np.array(shape, dtype=np.int32))
@@ -192,8 +182,8 @@ def ingest_dacl10k(
                 "image_path": str(final_img_p),
                 "mask_path": str(npz_p),
                 "mask_format": "npz",
-                "mask_classes": DEFECT_15_CLASSES,
-                "valid_classes": DACL10K_14_DEFECT_CLASSES,
+                "mask_classes": ALL_20_CLASSES,
+                "valid_classes": DACL10K_19_CLASSES,
                 "present_classes": present,
             })
             if (idx + 1) % 500 == 0:
@@ -202,7 +192,6 @@ def ingest_dacl10k(
 
 
 def ingest_s2ds(s2ds_dir: Path, out_cache_dir: Path, max_side: int = 1024) -> List[Dict[str, Any]]:
-    """Ingests S2DS (auto-detecting indexed 0..6 vs RGB color masks)."""
     records: List[Dict[str, Any]] = []
     pairs = _collect_image_mask_pairs(s2ds_dir)
     if not pairs:
@@ -249,7 +238,6 @@ def ingest_s2ds(s2ds_dir: Path, out_cache_dir: Path, max_side: int = 1024) -> Li
 
 
 def ingest_vt_corrosion(vt_dir: Path, out_cache_dir: Path, max_side: int = 1024) -> List[Dict[str, Any]]:
-    """Ingests Virginia Tech Corrosion Condition State dataset (any pixel > 10 -> Rust)."""
     records: List[Dict[str, Any]] = []
     pairs = _collect_image_mask_pairs(vt_dir)
     for idx, (img_p, mask_p) in enumerate(tqdm(pairs, desc="vt_corrosion (train)")):
@@ -295,7 +283,6 @@ def ingest_indexed_dataset(
     max_side: int = 1024,
     split: str = "train",
 ) -> List[Dict[str, Any]]:
-    """Ingests datasets with indexed PNG masks (CConCrack, CCNY CSSC, Corrosion+Spalling)."""
     records: List[Dict[str, Any]] = []
     pairs = _collect_image_mask_pairs(ds_dir)
     for idx, (img_p, mask_p) in enumerate(tqdm(pairs, desc=f"{dataset_name} ({split})")):
@@ -343,14 +330,12 @@ def ingest_binary_crack_dataset(
     split: str = "train",
     binary_class: str = "Crack",
 ) -> List[Dict[str, Any]]:
-    """Ingests binary crack segmentation datasets (CrackSeg9k, DeepCrack, Crack500, Concrete Crack Seg)."""
     records: List[Dict[str, Any]] = []
     pairs = _collect_image_mask_pairs(ds_dir)
     for idx, (img_p, mask_p) in enumerate(tqdm(pairs, desc=f"{dataset_name} ({split})")):
         out_img = out_cache_dir / "images" / dataset_name / f"{img_p.stem}.jpg"
         out_msk = out_cache_dir / "masks" / dataset_name / f"{img_p.stem}.png"
 
-        # Only read mask if image needs resizing (saves RAM on 9k+ CrackSeg9k images)
         img_hdr = cv2.imread(str(img_p))
         if img_hdr is None:
             continue
@@ -391,10 +376,8 @@ def build_unified_manifest(
     dataset_filter: str = "all",
     append: bool = False,
     max_side: int = 1024,
+    include_asphalt: bool = False,
 ) -> int:
-    """
-    Scans `datasets_root` for selected dataset(s) and writes/appends `output_manifest` (JSONL).
-    """
     existing_by_id: Dict[str, Dict[str, Any]] = {}
     if append and output_manifest.exists():
         with open(output_manifest, "r", encoding="utf-8") as f:
@@ -405,10 +388,12 @@ def build_unified_manifest(
                     existing_by_id[rec["sample_id"]] = rec
 
     new_records: List[Dict[str, Any]] = []
-    targets = {dataset_filter.lower()} if dataset_filter.lower() != "all" else {
-        "dacl10k", "s2ds", "vt_corrosion", "crackseg9k", "deepcrack",
-        "crack500", "concrete_crack_seg", "cconcrack", "ccny_cssc", "corrosion_spalling",
-    }
+    if dataset_filter.lower() == "all":
+        targets = set(CORE_BRIDGE_DATASETS)
+        if include_asphalt:
+            targets |= ASPHALT_OR_SYNTHETIC_DATASETS
+    else:
+        targets = {dataset_filter.lower()}
 
     if "dacl10k" in targets and (datasets_root / "dacl10k").exists():
         new_records.extend(ingest_dacl10k(datasets_root / "dacl10k", masks_cache_dir, max_side=max_side))
@@ -422,12 +407,12 @@ def build_unified_manifest(
         new_records.extend(ingest_vt_corrosion(datasets_root / "vt_corrosion", masks_cache_dir, max_side=max_side))
         gc.collect()
 
-    for ds_name in ("crackseg9k", "deepcrack", "crack500", "concrete_crack_seg"):
+    for ds_name in ("deepcrack", "concrete_crack_seg", "crackseg9k", "crack500"):
         if ds_name in targets and (datasets_root / ds_name).exists():
             new_records.extend(ingest_binary_crack_dataset(ds_name, datasets_root / ds_name, masks_cache_dir, max_side=max_side))
             gc.collect()
 
-    for ds_name in ("cconcrack", "ccny_cssc"):
+    for ds_name in ("ccny_cssc", "cconcrack"):
         if ds_name in targets and (datasets_root / ds_name).exists():
             new_records.extend(ingest_indexed_dataset(
                 ds_name,
@@ -463,7 +448,6 @@ def build_unified_manifest(
 
 
 def stage_drive_archives_to_local(drive_archives_dir: Path, local_data_dir: Path) -> None:
-    """Copies compressed archives from Google Drive to Colab local SSD and extracts them."""
     local_data_dir.mkdir(parents=True, exist_ok=True)
     if not drive_archives_dir.exists():
         raise FileNotFoundError(f"Drive directory not found: {drive_archives_dir}")
@@ -487,13 +471,14 @@ def stage_drive_archives_to_local(drive_archives_dir: Path, local_data_dir: Path
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Prepare unified multi-dataset manifest for KCI Colab T4 training")
+    parser = argparse.ArgumentParser(description="Prepare unified multi-dataset manifest for KCI cloud training")
     parser.add_argument("--datasets-root", type=str, required=True, help="Root directory containing extracted datasets")
     parser.add_argument("--output-manifest", type=str, default="data/unified_manifest.jsonl")
     parser.add_argument("--masks-cache-dir", type=str, default="data/packed_masks")
     parser.add_argument("--dataset", type=str, default="all", help="Process a single dataset or 'all'")
     parser.add_argument("--append", action="store_true", help="Merge into existing manifest instead of overwriting")
-    parser.add_argument("--max-side", type=int, default=1024, help="Resize images/masks larger than max_side to save RAM")
+    parser.add_argument("--max-side", type=int, default=1024, help="Resize images/masks larger than max_side")
+    parser.add_argument("--include-asphalt", action="store_true", help="Include road-asphalt/synthetic datasets (CrackSeg9k, Crack500, CConCrack)")
     parser.add_argument("--stage-from-drive", type=str, default=None, help="Optional Drive archive folder to stage to --datasets-root")
     args = parser.parse_args()
 
@@ -508,6 +493,7 @@ def main():
         dataset_filter=args.dataset,
         append=args.append,
         max_side=args.max_side,
+        include_asphalt=args.include_asphalt,
     )
 
 
