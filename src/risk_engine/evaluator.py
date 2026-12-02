@@ -1,44 +1,56 @@
 import numpy as np
 import cv2
-from typing import Dict, Any, List
-from src.dataset import TARGET_CLASSES, CLASS_TO_IDX, IDX_TO_CLASS
+from typing import Dict, Any, List, Optional
+from src.dataset import TARGET_CLASSES, CLASS_TO_IDX, DEFECT_15_CLASSES
 from src.risk_engine.rules import SEVERITY_WEIGHTS, COMPOUND_MUTIPLIER, get_condition_state
+
 
 def evaluate_defect_risk(
     mask: np.ndarray,
-    confidences: Dict[str, float] = None,
-    min_area_pixels: int = 50
+    confidences: Optional[Dict[str, float]] = None,
+    min_area_pixels: int = 50,
+    class_names: Optional[List[str]] = None,
 ) -> Dict[str, Any]:
     """
     Evaluates segmented defect mask to compute deterministic risk scores, condition state, and defect priority.
+
+    Supports both:
+      - 2D single-label mask [H, W] with class indices (0: BG, 1..C: target classes)
+      - 3D multi-label binary mask [C, H, W] where overlapping defects are preserved per channel
 
     Single Linear Weighting Model:
     - Unweighted Extent Index: S_i = min(100.0, Confidence_i * sqrt(Area_Ratio_i) * 1000.0)
     - Region Risk Score: R_i = S_i * Severity_Weight_i (Linear weight applied ONCE)
     - Composite Risk Score: R_comp = min(100.0, sum(R_i) * Compounding_Factor)
-
-    Args:
-        mask: np.ndarray [H, W] containing predicted class indices (0: BG, 1: Crack, 2: Rust, 3: Spalling, 4: ExposedRebars).
-        confidences: Optional dict mapping class names to mean confidence scores (0.0 to 1.0).
-        min_area_pixels: Minimum pixel area to filter out noise predictions.
-
-    Returns:
-        Structured dictionary containing overall risk score, condition rating, prioritized defect list, and summary stats.
     """
-    if confidences is None:
-        confidences = {cls: 0.85 for cls in TARGET_CLASSES}
+    is_multilabel = (mask.ndim == 3)
+    if class_names is None:
+        active_classes = list(DEFECT_15_CLASSES) if is_multilabel else list(TARGET_CLASSES)
+    else:
+        active_classes = list(class_names)
 
-    height, width = mask.shape[:2]
+    if confidences is None:
+        confidences = {cls: 0.85 for cls in active_classes}
+
+    if is_multilabel:
+        height, width = mask.shape[1], mask.shape[2]
+    else:
+        height, width = mask.shape[:2]
     total_image_pixels = float(height * width)
 
     defects = []
     detected_classes = set()
 
-    for cls_name in TARGET_CLASSES:
-        cls_idx = CLASS_TO_IDX[cls_name]
-        binary_mask = (mask == cls_idx).astype(np.uint8)
-        pixel_count = int(np.sum(binary_mask))
+    for idx, cls_name in enumerate(active_classes):
+        if is_multilabel:
+            if idx >= mask.shape[0]:
+                continue
+            binary_mask = (mask[idx] > 0).astype(np.uint8)
+        else:
+            cls_idx = CLASS_TO_IDX.get(cls_name, idx + 1)
+            binary_mask = (mask == cls_idx).astype(np.uint8)
 
+        pixel_count = int(np.sum(binary_mask))
         if pixel_count < min_area_pixels:
             continue
 
@@ -46,10 +58,9 @@ def evaluate_defect_risk(
         confidence = float(confidences.get(cls_name, 0.85))
         severity_weight = SEVERITY_WEIGHTS.get(cls_name, 0.20)
 
-        # Region Bounding Box & Centroid
-        num_labels, labels, stats, centroids = cv2.connectedComponentsWithStats(binary_mask)
-        
-        for i in range(1, num_labels): # Skip background component 0
+        num_labels, _, stats, centroids = cv2.connectedComponentsWithStats(binary_mask)
+
+        for i in range(1, num_labels):
             comp_area = int(stats[i, cv2.CC_STAT_AREA])
             if comp_area < min_area_pixels:
                 continue
@@ -61,11 +72,7 @@ def evaluate_defect_risk(
             cx, cy = float(centroids[i][0]), float(centroids[i][1])
 
             comp_ratio = comp_area / total_image_pixels
-            
-            # Unweighted Extent Index: S_i = min(100.0, Confidence * sqrt(Area Ratio) * 1000.0)
             extent_index = float(np.clip(confidence * np.sqrt(comp_ratio) * 1000.0, 1.0, 100.0))
-            
-            # Region Risk Score: R_i = S_i * Severity Weight (Single linear weighting applied ONCE)
             comp_risk = float(np.clip(extent_index * severity_weight, 0.1, 100.0))
 
             defects.append({
@@ -80,19 +87,15 @@ def evaluate_defect_risk(
                 "risk_score": round(comp_risk, 1),
             })
 
-    # Co-occurrence check (compounding structural defects when 2+ target defect classes present)
     has_co_occurrence = len(detected_classes) >= 2
     compounding_factor = COMPOUND_MUTIPLIER if has_co_occurrence else 1.00
 
-    # Calculate Composite Overall Risk Score (0 - 100): Direct sum of single-weighted region risk scores * C_mult
     raw_score = sum(d["risk_score"] for d in defects) * compounding_factor
     overall_risk_score = round(float(np.clip(raw_score, 0.0, 100.0)), 1)
     condition_info = get_condition_state(overall_risk_score)
 
-    # Sort defects by risk score descending to form prioritized inspection list
     prioritized_defects = sorted(defects, key=lambda d: d["risk_score"], reverse=True)
 
-    # Attach rank and human-readable priority rationale
     for rank, d in enumerate(prioritized_defects, 1):
         d["inspection_priority"] = rank
         d["priority_rationale"] = (

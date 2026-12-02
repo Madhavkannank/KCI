@@ -6,6 +6,17 @@ const CLASS_COLORS = {
   Spalling: '#ffcc00',
   Crack: '#ff3b30',
   Rust: '#ff9500',
+  ACrack: '#ff2d55',
+  Efflorescence: '#c8f0ff',
+  Hollowareas: '#00b4ff',
+  Cavity: '#ff00b4',
+  Rockpocket: '#ffa078',
+  WConccor: '#3278c8',
+  Wetspot: '#0078ff',
+  Weathering: '#8cb48c',
+  Restformwork: '#b4b4b4',
+  Graffiti: '#b400ff',
+  Vegetation: '#3cc83c',
 };
 
 export default function App() {

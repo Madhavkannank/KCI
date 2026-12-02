@@ -1,11 +1,12 @@
 import torch
 import numpy as np
-from typing import Dict, Any, List
-from src.dataset import TARGET_CLASSES, CLASS_TO_IDX, IGNORE_INDEX
+from typing import Dict, Any, List, Optional
+from src.dataset import TARGET_CLASSES, CLASS_TO_IDX, IGNORE_INDEX, DEFECT_15_CLASSES
+
 
 class SegmentationMetrics:
     """
-    Computes per-class IoU, mean IoU (mIoU), Precision, and Recall for 4 target defect classes.
+    Computes per-class IoU, mean IoU (mIoU), Precision, and Recall for legacy single-label segmentation.
     """
 
     def __init__(self, num_classes: int = 5, ignore_index: int = IGNORE_INDEX):
@@ -21,15 +22,9 @@ class SegmentationMetrics:
         self.total_fn = np.zeros(self.num_classes, dtype=np.float64)
 
     def update(self, preds: torch.Tensor, targets: torch.Tensor):
-        """
-        Args:
-            preds: Tensor of predicted class indices [B, H, W]
-            targets: Tensor of ground truth class indices [B, H, W]
-        """
         preds = preds.detach().cpu().numpy().flatten()
         targets = targets.detach().cpu().numpy().flatten()
 
-        # Mask out ignore index
         valid_mask = (targets != self.ignore_index)
         preds = preds[valid_mask]
         targets = targets[valid_mask]
@@ -40,7 +35,7 @@ class SegmentationMetrics:
 
             intersection = np.logical_and(pred_cls, target_cls).sum()
             union = np.logical_or(pred_cls, target_cls).sum()
-            
+
             tp = intersection
             fp = np.logical_and(pred_cls, np.logical_not(target_cls)).sum()
             fn = np.logical_and(np.logical_not(pred_cls), target_cls).sum()
@@ -81,4 +76,86 @@ class SegmentationMetrics:
         results["Mean_Precision"] = float(np.mean(precisions))
         results["Mean_Recall"] = float(np.mean(recalls))
 
+        return results
+
+
+class MultiLabelSegmentationMetrics:
+    """
+    Computes per-class IoU, Precision, Recall, F1, and mIoU for multi-label segmentation
+    directly on GPU/torch tensors (avoiding large CPU numpy allocations) while respecting
+    per-sample `valid_mask` [B, C].
+    """
+
+    def __init__(self, class_names: Optional[List[str]] = None, threshold: float = 0.5):
+        self.class_names = list(class_names) if class_names is not None else list(DEFECT_15_CLASSES)
+        self.num_classes = len(self.class_names)
+        self.threshold = threshold
+        self.reset()
+
+    def reset(self):
+        self.tp = np.zeros(self.num_classes, dtype=np.float64)
+        self.fp = np.zeros(self.num_classes, dtype=np.float64)
+        self.fn = np.zeros(self.num_classes, dtype=np.float64)
+        self.valid_samples = np.zeros(self.num_classes, dtype=np.int64)
+
+    @torch.no_grad()
+    def update(
+        self,
+        probs: torch.Tensor,
+        targets: torch.Tensor,
+        valid_mask: Optional[torch.Tensor] = None,
+    ):
+        preds = (probs >= self.threshold)
+        targs = (targets > 0.5)
+        b, c, _, _ = preds.shape
+
+        if valid_mask is None:
+            vm = torch.ones((b, c), dtype=torch.bool, device=preds.device)
+        else:
+            vm = (valid_mask.to(device=preds.device) > 0.5)
+
+        # Reduce spatial dims on device -> [B, C] tiny tensors
+        tp_bc = (preds & targs).sum(dim=(2, 3)).to(torch.float64)
+        fp_bc = (preds & (~targs)).sum(dim=(2, 3)).to(torch.float64)
+        fn_bc = ((~preds) & targs).sum(dim=(2, 3)).to(torch.float64)
+
+        vm_f = vm.to(torch.float64)
+        self.tp += (tp_bc * vm_f).sum(dim=0).cpu().numpy()
+        self.fp += (fp_bc * vm_f).sum(dim=0).cpu().numpy()
+        self.fn += (fn_bc * vm_f).sum(dim=0).cpu().numpy()
+        self.valid_samples += vm.sum(dim=0).cpu().numpy().astype(np.int64)
+
+    def compute(self) -> Dict[str, Any]:
+        results: Dict[str, Any] = {}
+        ious = []
+        precisions = []
+        recalls = []
+        f1s = []
+
+        for cls_idx, cls_name in enumerate(self.class_names):
+            tp = self.tp[cls_idx]
+            fp = self.fp[cls_idx]
+            fn = self.fn[cls_idx]
+            union = tp + fp + fn
+
+            iou = (tp / union) if union > 0 else 0.0
+            precision = (tp / (tp + fp)) if (tp + fp) > 0 else 0.0
+            recall = (tp / (tp + fn)) if (tp + fn) > 0 else 0.0
+            f1 = (2 * tp / (2 * tp + fp + fn)) if (2 * tp + fp + fn) > 0 else 0.0
+
+            results[f"{cls_name}_IoU"] = float(iou)
+            results[f"{cls_name}_Precision"] = float(precision)
+            results[f"{cls_name}_Recall"] = float(recall)
+            results[f"{cls_name}_F1"] = float(f1)
+
+            if self.valid_samples[cls_idx] > 0 and union > 0:
+                ious.append(iou)
+                precisions.append(precision)
+                recalls.append(recall)
+                f1s.append(f1)
+
+        results["mIoU"] = float(np.mean(ious)) if ious else 0.0
+        results["Mean_Precision"] = float(np.mean(precisions)) if precisions else 0.0
+        results["Mean_Recall"] = float(np.mean(recalls)) if recalls else 0.0
+        results["Mean_F1"] = float(np.mean(f1s)) if f1s else 0.0
         return results

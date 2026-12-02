@@ -1,0 +1,36 @@
+experiment:
+  id: EXP-006
+  name: SegFormer_MiT-B3_15Cls_ColabT4
+  seed: 42
+
+dataset:
+  manifest: /content/kci_data/unified_manifest.jsonl
+  data_root: /content/kci_data
+  class_mode: 15cls
+  multi_label: true
+  balanced_sampler: true
+
+model:
+  architecture: Segformer
+  encoder: mit_b3
+  encoder_weights: imagenet
+  in_channels: 3
+  num_classes: 15
+
+training:
+  epochs: 35
+  warmup_epochs: 3
+  batch_size: 8
+  accum_steps: 2
+  learning_rate: 0.00015
+  image_size: [640, 640]
+  num_workers: 2
+  threshold: 0.45
+  tta: true
+  checkpoint_dir: /content/checkpoints
+  checkpoint_name: segformer_mit_b3_15cls_best.pth
+  drive_backup_dir: /content/drive/MyDrive/KCI_Checkpoints
+
+hardware:
+  gpu: NVIDIA Tesla T4 (Google Colab)
+  vram: 16GB
