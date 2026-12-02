@@ -107,12 +107,12 @@ def test_unified_manifest_and_dataset_end_to_end(tmp_path: Path):
     s2ds_mask[10:30, 10:30] = 5  # Vegetation
     cv2.imwrite(str(ds_root / "s2ds" / "masks" / "s1.png"), s2ds_mask)
 
-    # 3. Synthetic CrackSeg9k with capitalized Images/Masks folders
+    # 3. Synthetic CrackSeg9k with capitalized Images/Masks folders and 0/1 binary mask
     (ds_root / "crackseg9k" / "Images").mkdir(parents=True)
     (ds_root / "crackseg9k" / "Masks").mkdir(parents=True)
     cv2.imwrite(str(ds_root / "crackseg9k" / "Images" / "c1.jpg"), img)
     c_mask = np.zeros((64, 64), dtype=np.uint8)
-    c_mask[20:40, 20:40] = 255
+    c_mask[20:40, 20:40] = 1
     cv2.imwrite(str(ds_root / "crackseg9k" / "Masks" / "c1.png"), c_mask)
 
     # 4. Synthetic VT Corrosion with RGB mask (>10 -> Rust) and oversized 128x128 image
@@ -161,6 +161,13 @@ def test_unified_manifest_and_dataset_end_to_end(tmp_path: Path):
     assert vt_sample["valid_mask"][rust_ch] == 1.0
     assert vt_sample["valid_mask"].sum() == 1.0
     assert vt_sample["mask"][rust_ch].sum() > 0.0
+
+    # Verify 0/1 binary CrackSeg9k mask loads Crack channel properly
+    cs_idx = next(i for i, r in enumerate(train_ds.records) if r["dataset"] == "crackseg9k")
+    cs_sample = train_ds[cs_idx]
+    crack_ch = DEFECT_15_CLASSES.index("Crack")
+    assert cs_sample["valid_mask"][crack_ch] == 1.0
+    assert cs_sample["mask"][crack_ch].sum() > 0.0
 
     sampler = build_balanced_sampler(train_ds.records, DEFECT_15_CLASSES)
     assert len(sampler) == 4

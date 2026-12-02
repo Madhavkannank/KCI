@@ -268,8 +268,11 @@ class UnifiedDefectDataset(Dataset):
         else:
             binary_class = rec.get("binary_class", "Crack")
             if binary_class in self.class_to_idx:
-                threshold = int(rec.get("binary_threshold", 127))
-                mask_hwc[:, :, self.class_to_idx[binary_class]] = (raw_img > threshold).astype(np.uint8)
+                if raw_img.max() <= 1:
+                    mask_hwc[:, :, self.class_to_idx[binary_class]] = (raw_img > 0).astype(np.uint8)
+                else:
+                    threshold = int(rec.get("binary_threshold", 127))
+                    mask_hwc[:, :, self.class_to_idx[binary_class]] = (raw_img > threshold).astype(np.uint8)
 
         return mask_hwc, valid_mask
 
