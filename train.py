@@ -423,7 +423,7 @@ def main():
             sampler=sampler,
             num_workers=args.num_workers,
             pin_memory=pin_mem,
-            drop_last=is_tpu,
+            drop_last=(len(train_ds) >= args.batch_size),
             **dl_kwargs,
         )
         val_loader = DataLoader(
@@ -456,7 +456,7 @@ def main():
             shuffle=True,
             num_workers=args.num_workers,
             pin_memory=pin_mem,
-            drop_last=is_tpu,
+            drop_last=(len(train_ds) >= args.batch_size),
         )
         val_loader = DataLoader(
             val_ds,
