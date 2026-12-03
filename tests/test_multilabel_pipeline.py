@@ -219,3 +219,55 @@ def test_multilabel_metrics():
     res = metrics.compute()
     assert res["Crack_IoU"] == 1.0
     assert res["mIoU"] == 1.0
+
+
+def test_voxel51_dacl10k_ingestion(tmp_path: Path):
+    ds_root = tmp_path / "datasets"
+    dacl_dir = ds_root / "dacl10k"
+    (dacl_dir / "data" / "data_0").mkdir(parents=True)
+    img = np.full((100, 100, 3), 120, dtype=np.uint8)
+    cv2.imwrite(str(dacl_dir / "data" / "data_0" / "tr1.jpg"), img)
+    cv2.imwrite(str(dacl_dir / "data" / "data_0" / "val1.jpg"), img)
+    cv2.imwrite(str(dacl_dir / "data" / "data_0" / "td1.jpg"), img)
+
+    samples_payload = {
+        "samples": [
+            {
+                "filepath": "data/data_0/tr1.jpg",
+                "tags": ["train"],
+                "metadata": {"width": 100, "height": 100},
+                "semseg_ground_truth_filled": {
+                    "polylines": [
+                        {"label": "Crack", "points": [[[0.1, 0.1], [0.5, 0.1], [0.5, 0.5], [0.1, 0.5]]]}
+                    ]
+                },
+            },
+            {
+                "filepath": "data/data_0/val1.jpg",
+                "tags": ["validation"],
+                "metadata": {"width": 100, "height": 100},
+                "semseg_ground_truth_filled": {
+                    "polylines": [
+                        {"label": "Bearing", "points": [[[0.2, 0.2], [0.6, 0.2], [0.6, 0.6], [0.2, 0.6]]]}
+                    ]
+                },
+            },
+            {
+                "filepath": "data/data_0/td1.jpg",
+                "tags": ["testdev"],
+                "metadata": {"width": 100, "height": 100},
+                "semseg_ground_truth_filled": None,
+            },
+        ]
+    }
+    (dacl_dir / "samples.json").write_text(json.dumps(samples_payload))
+
+    manifest_path = tmp_path / "manifest.jsonl"
+    count = build_unified_manifest(ds_root, manifest_path, tmp_path / "packed", dataset_filter="dacl10k", max_side=1024)
+    assert count == 2  # 1 train + 1 val
+    assert (ds_root / "dacl10k_unlabeled" / "td1.jpg").exists()
+
+    train_ds = UnifiedDefectDataset(str(manifest_path), split="train", target_classes=ALL_20_CLASSES, image_size=(64, 64), is_train=False, use_albumentations=False)
+    assert len(train_ds) == 1
+    assert train_ds[0]["mask"][ALL_20_CLASSES.index("Crack")].sum() > 0
+

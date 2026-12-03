@@ -128,13 +128,112 @@ def _collect_image_mask_pairs(ds_dir: Path) -> List[Tuple[Path, Path]]:
     return pairs
 
 
+def _ingest_dacl10k_voxel51(
+    dacl_root: Path,
+    out_cache_dir: Path,
+    max_side: int = 1024,
+) -> List[Dict[str, Any]]:
+    """Ingests Hugging Face Voxel51/dacl10k (`samples.json` + `data/`)."""
+    samples_json = dacl_root / "samples.json"
+    records: List[Dict[str, Any]] = []
+    unlabeled_dir = dacl_root.parent / "dacl10k_unlabeled"
+
+    with open(samples_json, "r", encoding="utf-8") as f:
+        payload = json.load(f)
+    samples = payload.get("samples", [])
+    del payload
+
+    for idx, s in enumerate(tqdm(samples, desc="dacl10k (Voxel51 HF)")):
+        rel_fp = s.get("filepath", "")
+        img_p = dacl_root / rel_fp
+        if not img_p.exists():
+            continue
+
+        tags = [t.lower() for t in s.get("tags", [])]
+        semseg = s.get("semseg_ground_truth_filled")
+
+        if "validation" in tags or "val" in tags:
+            split = "validation"
+            norm_split = "val"
+        elif "train" in tags:
+            split = "train"
+            norm_split = "train"
+        else:
+            # Unlabeled testdev/testchallenge -> stage symlink/copy for Stage-2 pseudo-labeling
+            unlabeled_dir.mkdir(parents=True, exist_ok=True)
+            dst = unlabeled_dir / img_p.name
+            if not dst.exists():
+                shutil.copy2(img_p, dst)
+            continue
+
+        if not semseg or not isinstance(semseg, dict):
+            continue
+
+        meta = s.get("metadata") or {}
+        w = int(meta.get("width") or 0)
+        h = int(meta.get("height") or 0)
+        if w <= 0 or h <= 0:
+            hdr = cv2.imread(str(img_p))
+            if hdr is None:
+                continue
+            h, w = hdr.shape[:2]
+
+        shapes = []
+        present_set = set()
+        for poly in semseg.get("polylines", []):
+            label = poly.get("label", "")
+            if label in DACL10K_19_CLASSES:
+                present_set.add(label)
+            for ring in poly.get("points", []):
+                if len(ring) >= 3:
+                    pts = [[float(pt[0]) * w, float(pt[1]) * h] for pt in ring]
+                    shapes.append({"label": label, "points": pts})
+
+        split_mask_out = out_cache_dir / "masks" / "dacl10k" / split
+        split_img_out = out_cache_dir / "images" / "dacl10k" / split
+        split_mask_out.mkdir(parents=True, exist_ok=True)
+
+        npz_p = split_mask_out / f"{img_p.stem}.npz"
+        resized_img_p = split_img_out / f"{img_p.stem}.jpg"
+        final_img_p = resized_img_p if resized_img_p.exists() else img_p
+
+        if not npz_p.exists():
+            labelme_like = {"imageHeight": h, "imageWidth": w, "shapes": shapes}
+            multi_mask, _ = rasterize_dacl10k_multilabel(labelme_like, target_classes=ALL_20_CLASSES)
+            final_img_p, multi_mask, _ = _resize_pair_if_needed(img_p, multi_mask, resized_img_p, max_side)
+            packed, shape = pack_multilabel_mask(multi_mask)
+            np.savez_compressed(str(npz_p), packed_mask=packed, shape=np.array(shape, dtype=np.int32))
+            del multi_mask, packed
+
+        records.append({
+            "sample_id": f"dacl10k_{split}_{img_p.stem}",
+            "dataset": "dacl10k",
+            "split": norm_split,
+            "image_path": str(final_img_p),
+            "mask_path": str(npz_p),
+            "mask_format": "npz",
+            "mask_classes": ALL_20_CLASSES,
+            "valid_classes": DACL10K_19_CLASSES,
+            "present_classes": sorted(present_set),
+        })
+        if (idx + 1) % 500 == 0:
+            gc.collect()
+
+    del samples
+    gc.collect()
+    return records
+
+
 def ingest_dacl10k(
     dacl_root: Path,
     out_cache_dir: Path,
     max_side: int = 1024,
     splits: Tuple[str, ...] = ("train", "validation"),
 ) -> List[Dict[str, Any]]:
-    """Converts dacl10k Labelme JSONs into bit-packed 20-channel .npz masks (all 19 dacl10k classes valid)."""
+    """Converts dacl10k (Labelme JSONs OR Voxel51/dacl10k samples.json) into bit-packed 20-channel .npz masks."""
+    if (dacl_root / "samples.json").exists():
+        return _ingest_dacl10k_voxel51(dacl_root, out_cache_dir, max_side=max_side)
+
     records: List[Dict[str, Any]] = []
     root = dacl_root / "dacl10k_v2_devphase" if (dacl_root / "dacl10k_v2_devphase").exists() else dacl_root
 
