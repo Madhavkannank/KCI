@@ -20,8 +20,8 @@ model:
 training:
   epochs: 60
   warmup_epochs: 5
-  batch_size: 8
-  accum_steps: 2
+  batch_size: 2
+  accum_steps: 8
   learning_rate: 0.00012
   image_size: [768, 768]
   num_workers: 2
