@@ -42,6 +42,7 @@ def _find_checkpoint_path() -> Path:
     if env_ckpt and Path(env_ckpt).exists():
         return Path(env_ckpt)
     candidates = [
+        Path("checkpoints/segformer_mit_b5_20cls_stage2_best.pth"),
         Path("checkpoints/segformer_mit_b5_20cls_best.pth"),
         Path("checkpoints/upernet_convnext_base_20cls_best.pth"),
         Path("checkpoints/segformer_mit_b3_15cls_best.pth"),
@@ -52,7 +53,7 @@ def _find_checkpoint_path() -> Path:
     for p in candidates:
         if p.exists() and p.stat().st_size > 1024:
             return p
-    return candidates[4]
+    return candidates[5]
 
 
 def load_model_if_needed():
@@ -107,7 +108,14 @@ def load_model_if_needed():
 
     if ckpt and "model_state_dict" in ckpt:
         try:
-            model.load_state_dict(ckpt["model_state_dict"])
+            sd = {}
+            for k, v in ckpt["model_state_dict"].items():
+                nk = k
+                for prefix in ("module.", "_orig_mod."):
+                    if nk.startswith(prefix):
+                        nk = nk[len(prefix):]
+                sd[nk] = v
+            model.load_state_dict(sd)
             print(
                 f"[Backend] Loaded {MODEL_META['architecture']}+{MODEL_META['encoder_name']} "
                 f"({len(MODEL_META['classes'])} classes) from {checkpoint_path} "

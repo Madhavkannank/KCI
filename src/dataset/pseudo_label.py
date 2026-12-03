@@ -38,6 +38,26 @@ def _detect_device(requested: str = "auto") -> torch.device:
     return torch.device(requested)
 
 
+def _strip_state_dict_prefixes(state_dict: Dict[str, Any]) -> Dict[str, Any]:
+    cleaned = {}
+    for k, v in state_dict.items():
+        nk = k
+        for prefix in ("module.", "_orig_mod."):
+            if nk.startswith(prefix):
+                nk = nk[len(prefix):]
+        cleaned[nk] = v
+    return cleaned
+
+
+def _rel_or_abs(path: Path, base_dir: Optional[Path]) -> str:
+    if base_dir is not None:
+        try:
+            return str(path.resolve().relative_to(base_dir.resolve()))
+        except ValueError:
+            pass
+    return str(path)
+
+
 @torch.no_grad()
 def generate_pseudo_labels(
     checkpoint_path: Path,
@@ -66,7 +86,7 @@ def generate_pseudo_labels(
         in_channels=3,
         num_classes=len(classes),
     ).to(device)
-    model.load_state_dict(ckpt["model_state_dict"])
+    model.load_state_dict(_strip_state_dict_prefixes(ckpt["model_state_dict"]))
     model.eval()
 
     mean = np.array([0.485, 0.456, 0.406], dtype=np.float32)
@@ -103,7 +123,7 @@ def generate_pseudo_labels(
             img_bgr = cv2.resize(img_bgr, (new_w, new_h), interpolation=cv2.INTER_AREA)
             h, w = new_h, new_w
 
-        final_img_p = out_img_dir / f"{img_p.stem}.jpg"
+        final_img_p = out_img_dir / f"{idx:06d}_{img_p.stem}.jpg"
         if not final_img_p.exists():
             cv2.imwrite(str(final_img_p), img_bgr, [cv2.IMWRITE_JPEG_QUALITY, 92])
 
@@ -112,9 +132,17 @@ def generate_pseudo_labels(
         norm = (resized.astype(np.float32) / 255.0 - mean) / std
         tensor_in = torch.from_numpy(norm.transpose(2, 0, 1)).unsqueeze(0).to(device)
 
-        logits = model(tensor_in)
-        flipped = model(torch.flip(tensor_in, dims=[3]))
-        probs = torch.sigmoid(0.5 * (logits + torch.flip(flipped, dims=[3]))).squeeze(0).cpu().numpy()
+        use_amp = device.type in ("cuda", "tpu", "xla")
+        amp_dtype = torch.float16 if device.type == "cuda" else torch.bfloat16
+        with torch.amp.autocast(device.type, dtype=amp_dtype, enabled=use_amp):
+            logits = model(tensor_in)
+        probs_a = torch.sigmoid(logits.float())
+        del logits
+        with torch.amp.autocast(device.type, dtype=amp_dtype, enabled=use_amp):
+            flipped = model(torch.flip(tensor_in, dims=[3]))
+        probs_b = torch.flip(torch.sigmoid(flipped.float()), dims=[3])
+        del flipped
+        probs = (0.5 * (probs_a + probs_b)).squeeze(0).cpu().numpy()
 
         valid_classes: List[str] = []
         present_classes: List[str] = []
@@ -133,17 +161,18 @@ def generate_pseudo_labels(
         if not valid_classes or not present_classes:
             continue
 
-        npz_p = out_msk_dir / f"{img_p.stem}.npz"
+        npz_p = out_msk_dir / f"{idx:06d}_{img_p.stem}.npz"
         packed, shape = pack_multilabel_mask(pseudo_mask)
         np.savez_compressed(str(npz_p), packed_mask=packed, shape=np.array(shape, dtype=np.int32))
 
-        sample_id = f"{dataset_name}_train_{img_p.stem}"
+        manifest_base = output_manifest.parent
+        sample_id = f"{dataset_name}_train_{idx:06d}_{img_p.stem}"
         existing_by_id[sample_id] = {
             "sample_id": sample_id,
             "dataset": dataset_name,
             "split": "train",
-            "image_path": str(final_img_p),
-            "mask_path": str(npz_p),
+            "image_path": _rel_or_abs(final_img_p, manifest_base),
+            "mask_path": _rel_or_abs(npz_p, manifest_base),
             "mask_format": "npz",
             "mask_classes": classes,
             "valid_classes": valid_classes,

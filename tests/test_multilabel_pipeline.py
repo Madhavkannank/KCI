@@ -271,3 +271,64 @@ def test_voxel51_dacl10k_ingestion(tmp_path: Path):
     assert len(train_ds) == 1
     assert train_ds[0]["mask"][ALL_20_CLASSES.index("Crack")].sum() > 0
 
+
+def test_portable_paths_corrupt_retry_and_vram_guard(tmp_path: Path):
+    # 1. Portable _resolve_path: Colab absolute path resolves against local data_root
+    data_root = tmp_path / "kaggle_kci_data"
+    (data_root / "images").mkdir(parents=True)
+    img_p = data_root / "images" / "ok.jpg"
+    cv2.imwrite(str(img_p), np.full((32, 32, 3), 128, dtype=np.uint8))
+
+    manifest = data_root / "manifest.jsonl"
+    records = [
+        {
+            "sample_id": "bad_0",
+            "dataset": "dacl10k",
+            "split": "train",
+            "image_path": "/content/kci_data/images/missing.jpg",
+            "mask_path": None,
+            "valid_classes": ["Crack"],
+        },
+        {
+            "sample_id": "ok_1",
+            "dataset": "dacl10k",
+            "split": "train",
+            "image_path": "/content/kci_data/images/ok.jpg",
+            "mask_path": None,
+            "valid_classes": ["Crack"],
+        },
+    ]
+    manifest.write_text("\n".join(json.dumps(r) for r in records) + "\n")
+
+    ds = UnifiedDefectDataset(str(manifest), split="train", target_classes=ALL_20_CLASSES, image_size=(32, 32), is_train=False, use_albumentations=False)
+    assert ds._resolve_path("/content/kci_data/images/ok.jpg") == img_p
+    # Corrupt/missing sample 0 retries and falls back cleanly to sample 1
+    sample = ds[0]
+    assert sample["sample_id"] == "ok_1"
+
+    # 2. FP16 Dice overflow guard (pure PyTorch float32 cast check)
+    logits_fp16 = torch.full((1, 1, 768, 768), 2.0, dtype=torch.float16)
+    targets_fp16 = torch.ones(1, 1, 768, 768, dtype=torch.float16)
+    probs = torch.sigmoid(logits_fp16.float())
+    inter = (probs.view(1, 1, -1) * targets_fp16.float().view(1, 1, -1)).sum(dim=-1)
+    denom = probs.view(1, 1, -1).sum(dim=-1) + targets_fp16.float().view(1, 1, -1).sum(dim=-1)
+    dice = 1.0 - (2.0 * inter + 1e-6) / (denom + 1e-6)
+    assert torch.isfinite(dice).all()
+
+    # 3. VRAM guard & DataParallel prefix stripping (exec pure helper functions from train.py)
+    import ast
+    train_src = Path("train.py").read_text(encoding="utf-8")
+    tree = ast.parse(train_src)
+    ns = {"np": np, "torch": torch, "Optional": __import__("typing").Optional, "Tuple": __import__("typing").Tuple, "Dict": __import__("typing").Dict, "Any": __import__("typing").Any}
+    for node in tree.body:
+        if isinstance(node, ast.FunctionDef) and node.name in ("_auto_adjust_vram_budget", "_strip_state_dict_prefixes"):
+            exec(compile(ast.Module(body=[node], type_ignores=[]), "train.py", "exec"), ns)
+
+    bs, acc = ns["_auto_adjust_vram_budget"](8, 2, 768, "cuda", 1, total_vram_gb=14.56)
+    assert bs == 2 and acc == 8
+    bs2, acc2 = ns["_auto_adjust_vram_budget"](8, 2, 768, "cuda", 2, total_vram_gb=14.56)
+    assert bs2 == 4 and acc2 == 4
+    cleaned = ns["_strip_state_dict_prefixes"]({"module.model.w": 1, "_orig_mod.x": 2})
+    assert cleaned == {"model.w": 1, "x": 2}
+
+

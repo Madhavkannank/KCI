@@ -1,6 +1,6 @@
 experiment:
   id: EXP-008
-  name: SegFormer_MiT-B5_20Cls_TPUv5e1
+  name: SegFormer_MiT-B5_20Cls_CloudRelay
   seed: 42
 
 dataset:
@@ -18,8 +18,9 @@ model:
   num_classes: 20
 
 training:
-  epochs: 60
-  warmup_epochs: 5
+  epochs: 25
+  max_epochs_this_run: 0
+  warmup_epochs: 2
   batch_size: 2
   accum_steps: 8
   learning_rate: 0.00012
@@ -27,10 +28,11 @@ training:
   num_workers: 2
   threshold: 0.45
   tta: true
+  tta_every: 5
   tune_thresholds: true
   checkpoint_dir: /content/checkpoints
   checkpoint_name: segformer_mit_b5_20cls_best.pth
   drive_backup_dir: /content/drive/MyDrive/KCI_Checkpoints
 
 hardware:
-  accelerator: Google Colab v5e-1 TPU / Cloud GPU (16GB+ HBM/VRAM)
+  accelerator: Google Colab T4 / Kaggle 2x T4 / v5e-1 TPU

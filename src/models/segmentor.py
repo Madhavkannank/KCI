@@ -147,11 +147,13 @@ class PartialMultiLabelLoss(nn.Module):
             targets: [B, C, H, W] binary float targets in {0, 1}
             valid_mask: [B, C] float mask in {0, 1}; if None, all channels are treated as valid.
         """
+        logits = logits.float()
+        targets = targets.float()
         b, c, h, w = logits.shape
         if valid_mask is None:
-            vm = torch.ones((b, c), device=logits.device, dtype=logits.dtype)
+            vm = torch.ones((b, c), device=logits.device, dtype=torch.float32)
         else:
-            vm = valid_mask.to(device=logits.device, dtype=logits.dtype)
+            vm = valid_mask.to(device=logits.device, dtype=torch.float32)
 
         vm_4d = vm.view(b, c, 1, 1)
         valid_pixels = vm_4d.sum() * (h * w)

@@ -60,7 +60,7 @@ def _build_albumentations_pipeline(image_size: Tuple[int, int], is_train: bool):
             A.HorizontalFlip(p=0.5),
             A.VerticalFlip(p=0.5),
             A.RandomRotate90(p=0.5),
-            A.Affine(scale=(0.9, 1.1), rotate=(-15, 15), translate_percent=(-0.05, 0.05), border_mode=cv2.BORDER_CONSTANT, p=0.4),
+            A.Affine(scale=(0.9, 1.1), rotate=(-15, 15), translate_percent=(-0.05, 0.05), p=0.4),
             A.CLAHE(clip_limit=2.5, p=0.3),
             A.RandomBrightnessContrast(brightness_limit=0.2, contrast_limit=0.2, p=0.5),
             A.HueSaturationValue(hue_shift_limit=8, sat_shift_limit=15, val_shift_limit=15, p=0.3),
@@ -196,7 +196,19 @@ class UnifiedDefectDataset(Dataset):
 
     def _resolve_path(self, p: str) -> Path:
         path = Path(p)
-        return path if path.is_absolute() else (self.data_root / path)
+        if not path.is_absolute():
+            return self.data_root / path
+        if path.exists():
+            return path
+        # Portable fallback when moving manifests between Colab (/content/kci_data) and Kaggle (/kaggle/working/kci_data)
+        p_str = str(path).replace("\\", "/")
+        for marker in ("/kci_data/", "/content/kci_data/", "/kaggle/working/kci_data/"):
+            if marker in p_str:
+                rel = p_str.split(marker, 1)[1]
+                cand = self.data_root / rel
+                if cand.exists():
+                    return cand
+        return path
 
     def _load_mask_and_valid(self, rec: Dict[str, Any], img_h: int, img_w: int) -> Tuple[np.ndarray, np.ndarray]:
         """Returns mask [H, W, C] uint8 and valid_mask [C] float32."""
@@ -276,7 +288,7 @@ class UnifiedDefectDataset(Dataset):
 
         return mask_hwc, valid_mask
 
-    def __getitem__(self, idx: int) -> Dict[str, Any]:
+    def _load_single_item(self, idx: int) -> Dict[str, Any]:
         rec = self.records[idx]
         img_path = self._resolve_path(rec["image_path"])
         img_bgr = cv2.imread(str(img_path))
@@ -316,6 +328,18 @@ class UnifiedDefectDataset(Dataset):
             "dataset": rec.get("dataset", "unknown"),
             "sample_id": rec.get("sample_id", img_path.stem),
         }
+
+    def __getitem__(self, idx: int) -> Dict[str, Any]:
+        last_err = None
+        n = len(self.records)
+        for attempt in range(3):
+            cur_idx = (idx + attempt) % n
+            try:
+                return self._load_single_item(cur_idx)
+            except Exception as e:
+                last_err = e
+                print(f"[Dataset] Warning: skipping corrupt sample idx={cur_idx} ({e})")
+        raise RuntimeError(f"Failed to load sample after 3 attempts (last error: {last_err})")
 
 
 def build_balanced_sampler(

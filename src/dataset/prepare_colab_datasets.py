@@ -15,8 +15,10 @@ explicitly via `--include-asphalt` or `--dataset <name>`.
 import argparse
 import gc
 import json
+import os
 import shutil
 import subprocess
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Dict, Any, List, Optional, Tuple
 
@@ -40,6 +42,15 @@ CORE_BRIDGE_DATASETS = {
     "corrosion_spalling",
 }
 ASPHALT_OR_SYNTHETIC_DATASETS = {"crackseg9k", "crack500", "cconcrack"}
+
+
+def _rel_or_abs(path: Path, base_dir: Optional[Path]) -> str:
+    if base_dir is not None:
+        try:
+            return str(path.resolve().relative_to(base_dir.resolve()))
+        except ValueError:
+            pass
+    return str(path)
 
 
 def _resize_pair_if_needed(
@@ -249,23 +260,20 @@ def ingest_dacl10k(
         norm_split = "val" if split == "validation" else split
 
         img_files = sorted(p for p in img_dir.iterdir() if p.suffix.lower() in IMAGE_EXTS)
-        for idx, img_p in enumerate(tqdm(img_files, desc=f"dacl10k ({split})")):
+
+        def _proc_labelme(img_p: Path) -> Optional[Dict[str, Any]]:
             json_p = ann_dir / f"{img_p.stem}.json"
             if not json_p.exists():
-                continue
-
+                return None
             npz_p = split_mask_out / f"{img_p.stem}.npz"
             resized_img_p = split_img_out / f"{img_p.stem}.jpg"
-
             with open(json_p, "r", encoding="utf-8") as f:
                 data = json.load(f)
-
             present = sorted({
                 s.get("label", "")
                 for s in data.get("shapes", [])
                 if s.get("label", "") in DACL10K_19_CLASSES
             })
-
             final_img_p = resized_img_p if resized_img_p.exists() else img_p
             if not npz_p.exists():
                 multi_mask, _ = rasterize_dacl10k_multilabel(data, target_classes=ALL_20_CLASSES)
@@ -273,8 +281,7 @@ def ingest_dacl10k(
                 packed, shape = pack_multilabel_mask(multi_mask)
                 np.savez_compressed(str(npz_p), packed_mask=packed, shape=np.array(shape, dtype=np.int32))
                 del multi_mask, packed
-
-            records.append({
+            return {
                 "sample_id": f"dacl10k_{split}_{img_p.stem}",
                 "dataset": "dacl10k",
                 "split": norm_split,
@@ -284,9 +291,15 @@ def ingest_dacl10k(
                 "mask_classes": ALL_20_CLASSES,
                 "valid_classes": DACL10K_19_CLASSES,
                 "present_classes": present,
-            })
-            if (idx + 1) % 500 == 0:
-                gc.collect()
+            }
+
+        workers = min(4, os.cpu_count() or 2)
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            for idx, rec in enumerate(tqdm(pool.map(_proc_labelme, img_files), total=len(img_files), desc=f"dacl10k ({split})")):
+                if rec is not None:
+                    records.append(rec)
+                if (idx + 1) % 500 == 0:
+                    gc.collect()
     return records
 
 
@@ -304,8 +317,8 @@ def ingest_s2ds(s2ds_dir: Path, out_cache_dir: Path, max_side: int = 1024) -> Li
         if raw is None:
             continue
 
-        out_img = out_cache_dir / "images" / "s2ds" / f"{img_p.stem}.jpg"
-        out_msk = out_cache_dir / "masks" / "s2ds" / f"{img_p.stem}.png"
+        out_img = out_cache_dir / "images" / "s2ds" / f"{idx:06d}_{img_p.stem}.jpg"
+        out_msk = out_cache_dir / "masks" / "s2ds" / f"{idx:06d}_{img_p.stem}.png"
         final_img_p, resized_msk, _ = _resize_pair_if_needed(img_p, raw, out_img, max_side)
         if final_img_p == out_img:
             out_msk.parent.mkdir(parents=True, exist_ok=True)
@@ -346,8 +359,8 @@ def ingest_vt_corrosion(vt_dir: Path, out_cache_dir: Path, max_side: int = 1024)
         gray = raw.max(axis=2) if raw.ndim == 3 else raw
         has_rust = bool(np.any(gray > 10))
 
-        out_img = out_cache_dir / "images" / "vt_corrosion" / f"{img_p.stem}.jpg"
-        out_msk = out_cache_dir / "masks" / "vt_corrosion" / f"{img_p.stem}.png"
+        out_img = out_cache_dir / "images" / "vt_corrosion" / f"{idx:06d}_{img_p.stem}.jpg"
+        out_msk = out_cache_dir / "masks" / "vt_corrosion" / f"{idx:06d}_{img_p.stem}.png"
         final_img_p, resized_msk, _ = _resize_pair_if_needed(img_p, gray, out_img, max_side)
         if final_img_p == out_img:
             out_msk.parent.mkdir(parents=True, exist_ok=True)
@@ -391,8 +404,8 @@ def ingest_indexed_dataset(
         if raw.ndim == 3:
             raw = raw[:, :, 0]
 
-        out_img = out_cache_dir / "images" / dataset_name / f"{img_p.stem}.jpg"
-        out_msk = out_cache_dir / "masks" / dataset_name / f"{img_p.stem}.png"
+        out_img = out_cache_dir / "images" / dataset_name / f"{idx:06d}_{img_p.stem}.jpg"
+        out_msk = out_cache_dir / "masks" / dataset_name / f"{idx:06d}_{img_p.stem}.png"
         final_img_p, resized_msk, _ = _resize_pair_if_needed(img_p, raw, out_img, max_side)
         if final_img_p == out_img:
             out_msk.parent.mkdir(parents=True, exist_ok=True)
@@ -432,8 +445,8 @@ def ingest_binary_crack_dataset(
     records: List[Dict[str, Any]] = []
     pairs = _collect_image_mask_pairs(ds_dir)
     for idx, (img_p, mask_p) in enumerate(tqdm(pairs, desc=f"{dataset_name} ({split})")):
-        out_img = out_cache_dir / "images" / dataset_name / f"{img_p.stem}.jpg"
-        out_msk = out_cache_dir / "masks" / dataset_name / f"{img_p.stem}.png"
+        out_img = out_cache_dir / "images" / dataset_name / f"{idx:06d}_{img_p.stem}.jpg"
+        out_msk = out_cache_dir / "masks" / dataset_name / f"{idx:06d}_{img_p.stem}.png"
 
         img_hdr = cv2.imread(str(img_p))
         if img_hdr is None:
@@ -534,7 +547,11 @@ def build_unified_manifest(
         ))
         gc.collect()
 
+    manifest_base = output_manifest.parent
     for rec in new_records:
+        rec["image_path"] = _rel_or_abs(Path(rec["image_path"]), manifest_base)
+        if rec.get("mask_path"):
+            rec["mask_path"] = _rel_or_abs(Path(rec["mask_path"]), manifest_base)
         existing_by_id[rec["sample_id"]] = rec
 
     output_manifest.parent.mkdir(parents=True, exist_ok=True)

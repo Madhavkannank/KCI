@@ -114,15 +114,15 @@ class MultiLabelSegmentationMetrics:
         else:
             vm = (valid_mask.to(device=preds.device) > 0.5)
 
-        # Reduce spatial dims on device -> [B, C] tiny tensors
-        tp_bc = (preds & targs).sum(dim=(2, 3)).to(torch.float64)
-        fp_bc = (preds & (~targs)).sum(dim=(2, 3)).to(torch.float64)
-        fn_bc = ((~preds) & targs).sum(dim=(2, 3)).to(torch.float64)
+        # Reduce spatial dims on device in float32 (TPU/XLA safe) -> [B, C] tiny tensors
+        tp_bc = (preds & targs).sum(dim=(2, 3)).to(torch.float32)
+        fp_bc = (preds & (~targs)).sum(dim=(2, 3)).to(torch.float32)
+        fn_bc = ((~preds) & targs).sum(dim=(2, 3)).to(torch.float32)
 
-        vm_f = vm.to(torch.float64)
-        self.tp += (tp_bc * vm_f).sum(dim=0).cpu().numpy()
-        self.fp += (fp_bc * vm_f).sum(dim=0).cpu().numpy()
-        self.fn += (fn_bc * vm_f).sum(dim=0).cpu().numpy()
+        vm_f = vm.to(torch.float32)
+        self.tp += (tp_bc * vm_f).sum(dim=0).cpu().numpy().astype(np.float64)
+        self.fp += (fp_bc * vm_f).sum(dim=0).cpu().numpy().astype(np.float64)
+        self.fn += (fn_bc * vm_f).sum(dim=0).cpu().numpy().astype(np.float64)
         self.valid_samples += vm.sum(dim=0).cpu().numpy().astype(np.int64)
 
     def compute(self) -> Dict[str, Any]:

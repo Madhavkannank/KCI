@@ -3,6 +3,7 @@ import sys
 import gc
 import time
 import shutil
+import subprocess
 import argparse
 from pathlib import Path
 from typing import Dict, Any, Optional, Tuple
@@ -34,13 +35,6 @@ except ImportError:
 
 
 def resolve_device(requested: str = "auto") -> Tuple[torch.device, str]:
-    """
-    Resolves compute backend:
-      - 'tpu': Native TorchTPU (PyTorch 2.x+)
-      - 'xla': Legacy torch_xla TPU
-      - 'cuda': NVIDIA GPU
-      - 'cpu': CPU fallback
-    """
     req = (requested or "auto").lower()
     if req == "auto":
         if hasattr(torch, "tpu") and torch.tpu.is_available():
@@ -71,11 +65,12 @@ def parse_args():
     parser.add_argument("--manifest", type=str, default=None, help="Path to unified_manifest.jsonl")
     parser.add_argument("--data-root", type=str, default=None, help="Optional root directory for relative manifest paths")
     parser.add_argument("--architecture", type=str, default="FPN", help="Segformer, UPerNet, DPT, FPN, UnetPlusPlus, DeepLabV3Plus, Unet, MAnet")
-    parser.add_argument("--encoder", type=str, default="efficientnet-b4", help="Backbone encoder name (e.g. mit_b5, tu-convnext_base.fb_in22k_ft_in1k_384)")
-    parser.add_argument("--class-mode", type=str, default="4cls", choices=["4cls", "15cls", "20cls"], help="4cls (legacy), 15cls (defects), or 20cls (Option 1: defects + components)")
+    parser.add_argument("--encoder", type=str, default="efficientnet-b4", help="Backbone encoder name")
+    parser.add_argument("--class-mode", type=str, default="4cls", choices=["4cls", "15cls", "20cls"])
     parser.add_argument("--multi-label", action="store_true", help="Enable multi-label sigmoid training with partial-label masking")
     parser.add_argument("--balanced-sampler", action="store_true", help="Use inverse-sqrt class/dataset balanced sampler")
-    parser.add_argument("--epochs", type=int, default=5, help="Number of training epochs")
+    parser.add_argument("--epochs", type=int, default=5, help="Total target epochs")
+    parser.add_argument("--max-epochs-this-run", type=int, default=0, help="Stop cleanly after N epochs in this session (0 = run to --epochs)")
     parser.add_argument("--warmup-epochs", type=int, default=2, help="Linear LR warmup epochs")
     parser.add_argument("--batch-size", type=int, default=4, help="Physical batch size per step")
     parser.add_argument("--accum-steps", type=int, default=2, help="Gradient accumulation steps")
@@ -84,12 +79,15 @@ def parse_args():
     parser.add_argument("--num-workers", type=int, default=2, help="DataLoader worker count")
     parser.add_argument("--threshold", type=float, default=0.45, help="Default probability threshold for multi-label metrics")
     parser.add_argument("--tta", action="store_true", help="Enable horizontal-flip TTA during validation")
-    parser.add_argument("--tune-thresholds", action="store_true", help="Sweep per-class thresholds on validation after training")
+    parser.add_argument("--tta-every", type=int, default=5, help="Run TTA + threshold tuning every N epochs (and on final epoch)")
+    parser.add_argument("--tune-thresholds", action="store_true", help="Sweep per-class thresholds on validation")
     parser.add_argument("--device", type=str, default="auto", help="auto, tpu, xla, cuda, or cpu")
     parser.add_argument("--checkpoint-dir", type=str, default="checkpoints")
     parser.add_argument("--checkpoint-name", type=str, default="fpn_efficientnet_b4_best.pth")
     parser.add_argument("--drive-backup-dir", type=str, default=None, help="Optional Google Drive folder to mirror checkpoints")
+    parser.add_argument("--rclone-remote", type=str, default=None, help="Optional rclone remote (e.g. gdrive:KCI_Checkpoints) for Kaggle/cloud sync")
     parser.add_argument("--resume", type=str, default=None, help="Path to checkpoint to resume training from")
+    parser.add_argument("--reset-optimizer", action="store_true", help="Load model weights only from --resume and start fresh optimizer/scheduler at epoch 1")
     parser.add_argument("--masks-root", type=str, default="data/masks", help="Legacy masks root directory")
     parser.add_argument("--ignore-index", type=int, default=255, help="Ignore index for legacy single-label loss")
     return parser.parse_args()
@@ -101,9 +99,10 @@ def apply_yaml_config(args: argparse.Namespace) -> argparse.Namespace:
     with open(args.config, "r", encoding="utf-8") as f:
         cfg: Dict[str, Any] = yaml.safe_load(f) or {}
 
-    argv_str = " ".join(sys.argv[1:])
+    argv_tokens = sys.argv[1:]
+
     def _cli_set(flag: str) -> bool:
-        return flag in argv_str
+        return any(a == flag or a.startswith(flag + "=") for a in argv_tokens)
 
     ds_cfg = cfg.get("dataset", {})
     mdl_cfg = cfg.get("model", {})
@@ -131,6 +130,8 @@ def apply_yaml_config(args: argparse.Namespace) -> argparse.Namespace:
 
     if not _cli_set("--epochs"):
         args.epochs = int(trn_cfg.get("epochs", args.epochs))
+    if not _cli_set("--max-epochs-this-run"):
+        args.max_epochs_this_run = int(trn_cfg.get("max_epochs_this_run", args.max_epochs_this_run))
     if not _cli_set("--warmup-epochs"):
         args.warmup_epochs = int(trn_cfg.get("warmup_epochs", args.warmup_epochs))
     if not _cli_set("--batch-size"):
@@ -148,6 +149,8 @@ def apply_yaml_config(args: argparse.Namespace) -> argparse.Namespace:
         args.threshold = float(trn_cfg.get("threshold", args.threshold))
     if not _cli_set("--tta"):
         args.tta = bool(trn_cfg.get("tta", args.tta))
+    if not _cli_set("--tta-every"):
+        args.tta_every = int(trn_cfg.get("tta_every", args.tta_every))
     if not _cli_set("--tune-thresholds"):
         args.tune_thresholds = bool(trn_cfg.get("tune_thresholds", args.tune_thresholds))
     if not _cli_set("--checkpoint-dir"):
@@ -156,6 +159,8 @@ def apply_yaml_config(args: argparse.Namespace) -> argparse.Namespace:
         args.checkpoint_name = trn_cfg.get("checkpoint_name", args.checkpoint_name)
     if not _cli_set("--drive-backup-dir"):
         args.drive_backup_dir = trn_cfg.get("drive_backup_dir", args.drive_backup_dir)
+    if not _cli_set("--rclone-remote"):
+        args.rclone_remote = trn_cfg.get("rclone_remote", args.rclone_remote)
     return args
 
 
@@ -167,7 +172,7 @@ def _make_scheduler(optimizer, epochs: int, warmup_epochs: int):
     def lr_lambda(epoch_idx: int) -> float:
         if epoch_idx < warmup:
             return float(epoch_idx + 1) / float(warmup)
-        progress = float(epoch_idx - warmup) / float(max(1, epochs - warmup))
+        progress = min(1.0, max(0.0, float(epoch_idx - warmup) / float(max(1, epochs - warmup))))
         return 0.5 * (1.0 + float(np.cos(np.pi * progress)))
 
     return torch.optim.lr_scheduler.LambdaLR(optimizer, lr_lambda=lr_lambda)
@@ -179,6 +184,62 @@ def _autocast_ctx(backend: str):
     if backend in ("tpu", "xla"):
         return torch.amp.autocast(backend, dtype=torch.bfloat16, enabled=True)
     return torch.amp.autocast("cpu", enabled=False)
+
+
+def _strip_state_dict_prefixes(state_dict: Dict[str, Any]) -> Dict[str, Any]:
+    cleaned = {}
+    for k, v in state_dict.items():
+        nk = k
+        for prefix in ("module.", "_orig_mod."):
+            if nk.startswith(prefix):
+                nk = nk[len(prefix):]
+        cleaned[nk] = v
+    return cleaned
+
+
+def _unwrap_model(model: torch.nn.Module) -> torch.nn.Module:
+    return model.module if hasattr(model, "module") else model
+
+
+def _cpu_state_dict(state_dict: Dict[str, Any]) -> Dict[str, Any]:
+    return {k: (v.detach().cpu() if torch.is_tensor(v) else v) for k, v in state_dict.items()}
+
+
+def _auto_adjust_vram_budget(
+    batch_size: int,
+    accum_steps: int,
+    img_size: int,
+    backend: str,
+    num_gpus: int,
+    total_vram_gb: Optional[float] = None,
+) -> Tuple[int, int]:
+    """
+    Prevents CUDA OOM on 15-16 GB GPUs (Colab 1x T4 / Kaggle 2x T4) by clamping
+    per-GPU batch size at high resolutions and scaling accum_steps to preserve
+    effective batch size.
+    """
+    if backend != "cuda":
+        return batch_size, accum_steps
+    if total_vram_gb is None:
+        if not torch.cuda.is_available():
+            return batch_size, accum_steps
+        total_vram_gb = torch.cuda.get_device_properties(0).total_memory / (1024 ** 3)
+
+    gpus = max(1, num_gpus)
+    if total_vram_gb <= 16.5:
+        max_per_gpu = 1 if img_size >= 896 else (2 if img_size >= 768 else 4)
+        max_total = max_per_gpu * gpus
+        if batch_size > max_total:
+            eff = batch_size * accum_steps
+            new_bs = max_total
+            new_accum = max(1, int(np.ceil(eff / float(new_bs))))
+            print(
+                f"[VRAM Guard] GPU VRAM={total_vram_gb:.2f} GB ({gpus}x GPU) at {img_size}x{img_size}: "
+                f"clamping batch_size {batch_size}->{new_bs}, accum_steps {accum_steps}->{new_accum} "
+                f"(effective batch={new_bs * new_accum})"
+            )
+            return new_bs, new_accum
+    return batch_size, accum_steps
 
 
 def train_epoch(model, dataloader, criterion, optimizer, scaler, device, backend: str, accum_steps: int, multi_label: bool):
@@ -256,24 +317,32 @@ def validate(
 
         with _autocast_ctx(backend):
             logits = model(images)
-            if use_tta:
-                flipped_logits = model(torch.flip(images, dims=[3]))
-                logits = 0.5 * (logits + torch.flip(flipped_logits, dims=[3]))
-
             if multi_label:
                 loss = criterion(logits, masks, valid_mask=valid_mask)
             else:
                 loss = criterion(logits, masks)
 
-        total_loss += loss.item()
         if multi_label:
             probs = torch.sigmoid(logits.float())
+            del logits
+            if use_tta:
+                with _autocast_ctx(backend):
+                    flipped_logits = model(torch.flip(images, dims=[3]))
+                probs = 0.5 * (probs + torch.flip(torch.sigmoid(flipped_logits.float()), dims=[3]))
+                del flipped_logits
             metrics_calc.update(probs, masks, valid_mask=valid_mask)
             if tuner is not None:
                 tuner.update(probs, masks, valid_mask=valid_mask)
         else:
+            if use_tta:
+                with _autocast_ctx(backend):
+                    flipped_logits = model(torch.flip(images, dims=[3]))
+                logits = 0.5 * (logits + torch.flip(flipped_logits, dims=[3]))
+                del flipped_logits
             preds = torch.argmax(logits, dim=1)
             metrics_calc.update(preds, masks)
+
+        total_loss += loss.item()
 
         if backend == "xla":
             xm.mark_step()
@@ -283,32 +352,42 @@ def validate(
     return metrics
 
 
-def _mirror_to_drive(src_path: Path, drive_dir: Optional[str]):
-    if not drive_dir:
-        return
-    dst_dir = Path(drive_dir)
-    dst_dir.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(src_path, dst_dir / src_path.name)
-
-
-def _cpu_state_dict(state_dict: Dict[str, Any]) -> Dict[str, Any]:
-    return {k: (v.detach().cpu() if torch.is_tensor(v) else v) for k, v in state_dict.items()}
+def _mirror_checkpoint(src_path: Path, drive_dir: Optional[str], rclone_remote: Optional[str]):
+    if drive_dir:
+        dst_dir = Path(drive_dir)
+        dst_dir.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src_path, dst_dir / src_path.name)
+    if rclone_remote:
+        try:
+            subprocess.run(["rclone", "copy", str(src_path), rclone_remote], check=True)
+        except Exception as e:
+            print(f"[Sync] Warning: rclone copy failed for {src_path.name}: {e}")
 
 
 def main():
+    os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
     args = apply_yaml_config(parse_args())
     os.makedirs(args.checkpoint_dir, exist_ok=True)
     device, backend = resolve_device(args.device)
     target_classes = get_target_classes(args.class_mode)
+    num_gpus = torch.cuda.device_count() if backend == "cuda" else 0
+    if backend == "cuda":
+        torch.backends.cudnn.benchmark = True
 
-    print(f"=== Starting KCI Training (Device: {device} | Backend: {backend}) ===")
+    args.batch_size, args.accum_steps = _auto_adjust_vram_budget(
+        args.batch_size, args.accum_steps, args.img_size, backend, num_gpus
+    )
+    args.num_workers = min(args.num_workers, os.cpu_count() or 2)
+    val_batch_size = max(1, args.batch_size // 2) if (backend == "cuda" and args.img_size >= 768) else args.batch_size
+
+    print(f"=== Starting KCI Training (Device: {device} | Backend: {backend} | GPUs: {num_gpus}) ===")
     print(
         f"Model: {args.architecture} + {args.encoder} | Classes={len(target_classes)} ({args.class_mode}) | "
         f"MultiLabel={args.multi_label} | Res={args.img_size}x{args.img_size}"
     )
     print(
-        f"Params: Epochs={args.epochs}, Batch={args.batch_size}x{args.accum_steps}, "
-        f"LR={args.lr}, TTA={args.tta}, TuneThresholds={args.tune_thresholds}"
+        f"Params: Epochs={args.epochs}, MaxThisRun={args.max_epochs_this_run or 'all'}, "
+        f"Batch={args.batch_size}x{args.accum_steps}, LR={args.lr}, TTA={args.tta} (every {args.tta_every})"
     )
 
     is_tpu = backend in ("tpu", "xla")
@@ -336,6 +415,7 @@ def main():
         if len(val_ds) == 0:
             raise RuntimeError(f"No validation samples found in manifest: {args.manifest}")
         sampler = build_balanced_sampler(train_ds.records, target_classes) if args.balanced_sampler else None
+        dl_kwargs = {"prefetch_factor": 2} if args.num_workers > 0 else {}
         train_loader = DataLoader(
             train_ds,
             batch_size=args.batch_size,
@@ -344,14 +424,16 @@ def main():
             num_workers=args.num_workers,
             pin_memory=pin_mem,
             drop_last=is_tpu,
+            **dl_kwargs,
         )
         val_loader = DataLoader(
             val_ds,
-            batch_size=args.batch_size,
+            batch_size=val_batch_size,
             shuffle=False,
             num_workers=args.num_workers,
             pin_memory=pin_mem,
             drop_last=False,
+            **dl_kwargs,
         )
     else:
         train_ds = DACL10kDataset(
@@ -388,15 +470,33 @@ def main():
 
     num_out_channels = len(target_classes) if args.multi_label else (len(target_classes) + 1)
     if args.architecture == "FPN" and args.encoder == "efficientnet-b4" and not args.multi_label and args.class_mode == "4cls":
-        model = DefectSegmentorFPN(num_classes=num_out_channels).to(device)
+        base_model = DefectSegmentorFPN(num_classes=num_out_channels).to(device)
     else:
-        model = DefectSegmentor(
+        base_model = DefectSegmentor(
             architecture=args.architecture,
             encoder_name=args.encoder,
             encoder_weights="imagenet",
             in_channels=3,
             num_classes=num_out_channels,
         ).to(device)
+
+    start_epoch = 1
+    best_miou = 0.0
+    saved_thresholds: Dict[str, float] = {}
+    resume_ckpt = None
+    if args.resume and Path(args.resume).exists():
+        resume_ckpt = torch.load(args.resume, map_location="cpu", weights_only=False)
+        base_model.load_state_dict(_strip_state_dict_prefixes(resume_ckpt["model_state_dict"]))
+        saved_thresholds = dict(resume_ckpt.get("class_thresholds", {}))
+        if not args.reset_optimizer:
+            start_epoch = int(resume_ckpt.get("epoch", 0)) + 1
+            best_miou = float(resume_ckpt.get("best_miou", 0.0))
+        print(
+            f"[Resume] Loaded weights from {args.resume} | "
+            f"start_epoch={start_epoch} | best_miou={best_miou:.4f} | reset_optimizer={args.reset_optimizer}"
+        )
+
+    model = torch.nn.DataParallel(base_model) if num_gpus > 1 else base_model
 
     if args.multi_label:
         criterion = PartialMultiLabelLoss(num_classes=num_out_channels).to(device)
@@ -409,20 +509,14 @@ def main():
     scheduler = _make_scheduler(optimizer, args.epochs, args.warmup_epochs)
     scaler = torch.amp.GradScaler("cuda", enabled=(backend == "cuda"))
 
-    start_epoch = 1
-    best_miou = 0.0
-    if args.resume and Path(args.resume).exists():
-        ckpt = torch.load(args.resume, map_location="cpu", weights_only=False)
-        model.load_state_dict(ckpt["model_state_dict"])
-        if "optimizer_state_dict" in ckpt:
-            optimizer.load_state_dict(ckpt["optimizer_state_dict"])
-        if "scheduler_state_dict" in ckpt:
-            scheduler.load_state_dict(ckpt["scheduler_state_dict"])
-        start_epoch = int(ckpt.get("epoch", 0)) + 1
-        best_miou = float(ckpt.get("best_miou", 0.0))
-        del ckpt
+    if resume_ckpt is not None and not args.reset_optimizer:
+        if "optimizer_state_dict" in resume_ckpt:
+            optimizer.load_state_dict(resume_ckpt["optimizer_state_dict"])
+        if "scheduler_state_dict" in resume_ckpt:
+            scheduler.load_state_dict(resume_ckpt["scheduler_state_dict"])
+    if resume_ckpt is not None:
+        del resume_ckpt
         gc.collect()
-        print(f"[Resume] Resumed from {args.resume} at epoch {start_epoch} (best_miou={best_miou:.4f})")
 
     if backend == "cuda":
         torch.cuda.reset_peak_memory_stats(device)
@@ -430,20 +524,46 @@ def main():
     best_ckpt_path = Path(args.checkpoint_dir) / args.checkpoint_name
     last_ckpt_path = Path(args.checkpoint_dir) / f"last_{args.checkpoint_name}"
 
-    for epoch in range(start_epoch, args.epochs + 1):
-        print(f"\n--- Epoch {epoch}/{args.epochs} ---")
+    end_epoch = args.epochs
+    if args.max_epochs_this_run > 0:
+        end_epoch = min(args.epochs, start_epoch + args.max_epochs_this_run - 1)
+
+    if start_epoch > args.epochs:
+        print(f"Already reached target epochs ({start_epoch - 1}/{args.epochs}). Nothing to train.")
+        return
+
+    for epoch in range(start_epoch, end_epoch + 1):
+        print(f"\n--- Epoch {epoch}/{args.epochs} (Session target: {end_epoch}) ---")
         start_time = time.time()
 
         train_loss = train_epoch(model, train_loader, criterion, optimizer, scaler, device, backend, args.accum_steps, args.multi_label)
-        val_metrics = validate(model, val_loader, criterion, metrics_calc, device, backend, args.multi_label, use_tta=args.tta)
+
+        is_milestone = (args.tta_every <= 1) or (epoch % args.tta_every == 0) or (epoch == end_epoch)
+        run_tta = bool(args.tta and is_milestone)
+        tuner = PerClassThresholdTuner(class_names=target_classes) if (args.multi_label and args.tune_thresholds and is_milestone) else None
+
+        val_metrics = validate(
+            model,
+            val_loader,
+            criterion,
+            metrics_calc,
+            device,
+            backend,
+            args.multi_label,
+            use_tta=run_tta,
+            tuner=tuner,
+        )
         scheduler.step()
+
+        if tuner is not None:
+            saved_thresholds = tuner.compute_best_thresholds(default_threshold=args.threshold)
 
         elapsed = time.time() - start_time
         val_miou = val_metrics["mIoU"]
         run_peak_vram_gb = (torch.cuda.max_memory_allocated(device) / (1024 ** 3)) if backend == "cuda" else 0.0
 
         print(
-            f"Epoch {epoch} finished in {elapsed:.1f}s | Peak VRAM: {run_peak_vram_gb:.2f} GB | "
+            f"Epoch {epoch} finished in {elapsed:.1f}s | TTA={run_tta} | Peak VRAM: {run_peak_vram_gb:.2f} GB | "
             f"Train Loss: {train_loss:.4f} | Val Loss: {val_metrics['val_loss']:.4f} | Val mIoU: {val_miou:.4f}"
         )
         for cls_name in target_classes:
@@ -452,9 +572,10 @@ def main():
                 f"Prec={val_metrics[f'{cls_name}_Precision']:.4f} | Rec={val_metrics[f'{cls_name}_Recall']:.4f}"
             )
 
+        raw_sd = _cpu_state_dict(_unwrap_model(model).state_dict())
         best_payload = {
             "epoch": epoch,
-            "model_state_dict": _cpu_state_dict(model.state_dict()),
+            "model_state_dict": raw_sd,
             "best_miou": max(best_miou, val_miou),
             "val_metrics": val_metrics,
             "peak_vram_gb": run_peak_vram_gb,
@@ -464,6 +585,7 @@ def main():
             "img_size": args.img_size,
             "multi_label": args.multi_label,
             "threshold": args.threshold,
+            "class_thresholds": saved_thresholds,
         }
         last_payload = {
             **best_payload,
@@ -472,34 +594,22 @@ def main():
         }
 
         torch.save(last_payload, last_ckpt_path)
-        _mirror_to_drive(last_ckpt_path, args.drive_backup_dir)
+        _mirror_checkpoint(last_ckpt_path, args.drive_backup_dir, args.rclone_remote)
         del last_payload
 
         if val_miou > best_miou:
             best_miou = val_miou
             best_payload["best_miou"] = best_miou
             torch.save(best_payload, best_ckpt_path)
-            _mirror_to_drive(best_ckpt_path, args.drive_backup_dir)
+            _mirror_checkpoint(best_ckpt_path, args.drive_backup_dir, args.rclone_remote)
             print(f"[Checkpoint] Saved new best model (mIoU: {best_miou:.4f}) to {best_ckpt_path}")
 
-        del best_payload
+        del best_payload, raw_sd
         gc.collect()
         if backend == "cuda":
             torch.cuda.empty_cache()
 
-    if args.multi_label and args.tune_thresholds and best_ckpt_path.exists():
-        print("\n=== Tuning Per-Class Thresholds on Best Checkpoint ===")
-        best_ckpt = torch.load(best_ckpt_path, map_location="cpu", weights_only=False)
-        model.load_state_dict(best_ckpt["model_state_dict"])
-        tuner = PerClassThresholdTuner(class_names=target_classes)
-        validate(model, val_loader, criterion, metrics_calc, device, backend, True, use_tta=args.tta, tuner=tuner)
-        class_thresholds = tuner.compute_best_thresholds(default_threshold=args.threshold)
-        best_ckpt["class_thresholds"] = class_thresholds
-        torch.save(best_ckpt, best_ckpt_path)
-        _mirror_to_drive(best_ckpt_path, args.drive_backup_dir)
-        print("Tuned per-class thresholds:", class_thresholds)
-
-    print(f"\n=== Training Complete. Best Validation mIoU: {best_miou:.4f} ===")
+    print(f"\n=== Session Complete (Epoch {end_epoch}/{args.epochs}). Best Validation mIoU: {best_miou:.4f} ===")
 
 
 if __name__ == "__main__":

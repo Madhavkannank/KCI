@@ -35,19 +35,19 @@ class PerClassThresholdTuner:
         b, c, _, _ = probs.shape
         targs = (targets > 0.5)
         if valid_mask is None:
-            vm = torch.ones((b, c), dtype=torch.float64, device=probs.device)
+            vm = torch.ones((b, c), dtype=torch.float32, device=probs.device)
         else:
-            vm = (valid_mask.to(device=probs.device) > 0.5).to(torch.float64)
+            vm = (valid_mask.to(device=probs.device) > 0.5).to(torch.float32)
 
         for t_idx, thresh in enumerate(self.candidates):
             preds = (probs >= thresh)
-            tp_bc = (preds & targs).sum(dim=(2, 3)).to(torch.float64)
-            fp_bc = (preds & (~targs)).sum(dim=(2, 3)).to(torch.float64)
-            fn_bc = ((~preds) & targs).sum(dim=(2, 3)).to(torch.float64)
+            tp_bc = (preds & targs).sum(dim=(2, 3)).to(torch.float32)
+            fp_bc = (preds & (~targs)).sum(dim=(2, 3)).to(torch.float32)
+            fn_bc = ((~preds) & targs).sum(dim=(2, 3)).to(torch.float32)
 
-            self.tp[t_idx] += (tp_bc * vm).sum(dim=0).cpu().numpy()
-            self.fp[t_idx] += (fp_bc * vm).sum(dim=0).cpu().numpy()
-            self.fn[t_idx] += (fn_bc * vm).sum(dim=0).cpu().numpy()
+            self.tp[t_idx] += (tp_bc * vm).sum(dim=0).cpu().numpy().astype(np.float64)
+            self.fp[t_idx] += (fp_bc * vm).sum(dim=0).cpu().numpy().astype(np.float64)
+            self.fn[t_idx] += (fn_bc * vm).sum(dim=0).cpu().numpy().astype(np.float64)
 
     def compute_best_thresholds(self, default_threshold: float = 0.45) -> Dict[str, float]:
         best: Dict[str, float] = {}
