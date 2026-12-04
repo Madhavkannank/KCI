@@ -1,70 +1,89 @@
-# Kandhari Construction Intelligence — AI Infrastructure Defect Detection & Risk Assessment
+# Kandhari Construction Intelligence (KCI)
 
-[![Python 3.12](https://img.shields.io/badge/Python-3.12-blue.svg)](https://www.python.org/)
-[![PyTorch 2.13](https://img.shields.io/badge/PyTorch-2.13%2Bcu126-orange.svg)](https://pytorch.org/)
-[![Dataset dacl10k](https://img.shields.io/badge/Dataset-dacl10k--v2-green.svg)](https://github.com/phiyodr/dacl10k-toolkit)
-[![License CC BY-NC 4.0](https://img.shields.io/badge/Dataset%20License-CC%20BY--NC%204.0-lightgrey.svg)](https://creativecommons.org/licenses/by-nc/4.0/)
-[![Model License MIT](https://img.shields.io/badge/Core%20Model%20License-MIT-brightgreen.svg)](https://opensource.org/licenses/MIT)
+AI-assisted bridge and civil-infrastructure inspection: semantic defect segmentation, deterministic risk prioritization, a FastAPI service, and a React dashboard. This project was developed for Smart India Hackathon 2026, Problem Statement T8-P4.
 
-An end-to-end AI-assisted infrastructure inspection system developed for **Smart India Hackathon 2026** (Problem Statement **T8-P4**).
+## Current Stage
 
-The system analyzes bridge and civil infrastructure imagery, segments and classifies structural defects (**Crack**, **Rust**, **Spalling**, **Exposed Rebars**), performs deterministic AASHTO-informed risk scoring, prioritizes inspection actions, and delivers live dashboard visualization alongside professional PDF inspection report generation.
+KCI is a research prototype in active model-development, not a production or engineering-certification system.
 
----
+- The existing end-to-end path includes image upload, segmentation inference, deterministic risk assessment, a PDF report endpoint, and a Vite dashboard.
+- The retained checkpoint is the earlier four-class FPN + EfficientNet-B4 model. The checked-out checkpoint file is a Git LFS pointer; retrieve the model with `git lfs pull` before expecting trained inference locally.
+- Current development has expanded the data and model pipeline to 20 component-aware, multi-label classes, added confidence-gated pseudo-labeling for a proposed second training stage, and added Colab/Kaggle training workflows.
+- The checked-in Colab and Kaggle notebooks have no saved cell execution results. No evaluated 20-class checkpoint or test-set result is present in this checkout. Treat that track as implemented training infrastructure awaiting a recorded run and evaluation.
+- Training settings are not fully reconciled: the Colab notebook introduction describes 60 epochs, while the tracked 20-class configuration specifies 25 epochs and `max_epochs_this_run: 0`. Confirm the intended run configuration before launching training.
+- The backend can load several newer checkpoint formats when present, but the only tracked checkpoint is the legacy four-class model. Without a usable trained checkpoint, the backend falls back to an untrained model; do not use that mode for inspection decisions.
 
-## Key System Highlights
+## Implemented Components
 
-* **Primary CV Engine**: Feature Pyramid Network (FPN) with `EfficientNet-B4` encoder achieving **`42.15% mIoU`** on the 640×640 dacl10k validation benchmark.
-* **Deterministic Risk Engine**: Mathematical AASHTO-informed condition state rating (**CS1 - CS4**) and compounding risk scoring (**0 - 100**) with zero external LLM/cloud dependencies for defect analysis.
-* **FastAPI Backend**: Microservice providing high-throughput inference, risk computation, grounded LLM narrative generation, and automated PDF engineering report creation.
-* **React + Vite Dashboard**: Interactive UI with multi-class defect overlays, priority queueing, inspection analytics, and PDF download.
+- **Segmentation:** legacy four-class FPN + EfficientNet-B4 inference, plus a generalized SegFormer and multi-label training/evaluation pipeline.
+- **Data:** Labelme/dacl10k rasterization, unified dataset preparation, class-aware sampling, and confidence-gated pseudo-label generation.
+- **Risk:** deterministic condition-state and risk calculations for legacy and expanded taxonomies. Ratings are prototype prioritization outputs, not official AASHTO ratings.
+- **Application:** FastAPI upload, health, inspection, and PDF-report endpoints; React + Vite dashboard; optional Gemini-generated narrative with an offline fallback.
+- **Training:** Colab and Kaggle notebook workflows for cloud GPU/TPU execution. Training requires external datasets, compute, and a completed run before results can be claimed.
 
----
+## Recorded Legacy Benchmark
 
-## Master Benchmark Results (Validation Split - 975 Images)
+The following are historical results recorded for the four-class model in the experiment documentation. They have not been independently reproduced in this environment, and the LFS model object was not downloaded here. They are validation-split results, not test-set or deployment guarantees.
 
-| Architecture | Resolution | Overall Accuracy | Crack IoU | Rust IoU | Spalling IoU | ExposedRebars IoU | Latency (RTX 3050) | Size | Peak VRAM | Status |
-| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **FPN + EfficientNet-B4 (EXP-004)** | **640×640** | **`42.15% mIoU`** | **`34.58%`** | **`48.86%`** | **`46.48%`** | **`38.69%`** | **14.2 ms (~70 FPS)** | 226.96 MB | 4.70 GB | **PRODUCTION MODEL** |
-| **FPN + EfficientNet-B4 (EXP-001)** | 512×512 | `40.50% mIoU` | `31.90%` | `47.44%` | `44.95%` | `37.70%` | 11.2 ms (~89 FPS) | 226.96 MB | 3.12 GB | Baseline |
-| **FPN + EfficientNet-B4 (EXP-002)** | 512×512 | `33.10% mIoU` | `26.07%` | `33.15%` | `35.87%` | `37.30%` | 11.2 ms (~89 FPS) | 226.96 MB | 3.12 GB | Rejected Policy |
+| Experiment | Model | Resolution | Recorded validation mIoU | Recorded per-class IoU: Crack / Rust / Spalling / ExposedRebars |
+| :--- | :--- | :--- | :--- | :--- |
+| EXP-004 | FPN + EfficientNet-B4 | 640×640 | 42.15% | 34.58% / 48.86% / 46.48% / 38.69% |
+| EXP-001 | FPN + EfficientNet-B4 | 512×512 | 40.50% | 31.90% / 47.44% / 44.95% / 37.70% |
+| EXP-002 | FPN + EfficientNet-B4, non-targets collapsed to background | 512×512 | 33.10% | 26.07% / 33.15% / 35.87% / 37.30% |
 
----
+The source experiment records also report GPU memory and latency measurements. Those hardware-specific figures have not been remeasured as part of this status update; see [MODEL_EVALUATION.md](MODEL_EVALUATION.md) and [EXPERIMENTS.md](EXPERIMENTS.md) for the recorded details.
 
-## Quickstart & Execution Guide
+## Setup
 
-### 1. Run Automated Regression Test Suite
+Requirements: Python 3.12 is the documented development target, Node.js/npm, and Git LFS if you need the tracked checkpoint. Training additionally needs the external datasets and a compatible GPU/TPU environment.
+
 ```bash
-python tests/run_tests.py
+git lfs install
+git lfs pull
+python -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
 ```
 
-### 2. Start FastAPI Backend Server
+On Windows, activate the environment with `.venv\\Scripts\\activate`.
+
+## Run and Verify
+
+Run the Python tests from the repository root:
+
+```bash
+python -m pytest -q
+```
+
+Start the API from the repository root:
+
 ```bash
 python -m uvicorn backend.main:app --host 127.0.0.1 --port 8000
 ```
-* Interactive API Documentation: [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs)
-* Health Endpoint: [http://127.0.0.1:8000/api/health](http://127.0.0.1:8000/api/health)
 
-### 3. Start React Inspection Dashboard
+API docs: [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs). Health endpoint: [http://127.0.0.1:8000/api/health](http://127.0.0.1:8000/api/health).
+
+In a second terminal, install and start the dashboard:
+
 ```bash
+cd frontend
+npm ci
 npm run dev -- --port 5173
 ```
-* Dashboard URL: [http://localhost:5173](http://localhost:5173)
 
----
+Dashboard: [http://localhost:5173](http://localhost:5173).
 
-## Repository Documentation
+## Documentation
 
-* [`ARCHITECTURE.md`](file:///c:/Users/madha/OneDrive/Desktop/sih/ARCHITECTURE.md) — System architecture, module pipelines, and data flow.
-* [`DATASET.md`](file:///c:/Users/madha/OneDrive/Desktop/sih/DATASET.md) — dacl10k dataset statistics, target class audit, and polygon structures.
-* [`DECISIONS.md`](file:///c:/Users/madha/OneDrive/Desktop/sih/DECISIONS.md) — Architectural decision records (ADR Decisions 001 to 008).
-* [`EXPERIMENTS.md`](file:///c:/Users/madha/OneDrive/Desktop/sih/EXPERIMENTS.md) — Complete reproducible experiment logs with Git commit traceability.
-* [`MODEL_EVALUATION.md`](file:///c:/Users/madha/OneDrive/Desktop/sih/MODEL_EVALUATION.md) — In-depth multi-resolution benchmark evaluation and hardware profiling.
-* [`RISK_METHODOLOGY.md`](file:///c:/Users/madha/OneDrive/Desktop/sih/RISK_METHODOLOGY.md) — Deterministic AASHTO-informed risk formulation and condition state mapping.
+- [ARCHITECTURE.md](ARCHITECTURE.md): system design and data flow.
+- [DATASET.md](DATASET.md): dataset, class mapping, and annotation notes.
+- [DECISIONS.md](DECISIONS.md): architecture and scope decisions.
+- [EXPERIMENTS.md](EXPERIMENTS.md): historical experiment records.
+- [MODEL_EVALUATION.md](MODEL_EVALUATION.md): recorded benchmark details.
+- [RISK_METHODOLOGY.md](RISK_METHODOLOGY.md): risk formula and condition-state mapping.
 
----
+## Limitations and Attribution
 
-## Disclaimer & Attribution
-* **Research & Prototype Disclaimer**: This software is a research prototype developed for Smart India Hackathon 2026. The risk assessments and condition ratings generated are standards-informed advisory tools and do not constitute official structural engineering certification.
-* **LLM Data Source Notice**: Natural language narrative synthesis is generated from structured detection metadata (centroids, area %, confidence scores); not an independent visual re-analysis.
-* **Dataset Attribution**: Developed using the **dacl10k** dataset under **CC BY-NC 4.0** (Roesch et al., WACV 2024).
+- Risk scores and condition states are explainable prototype outputs for inspection prioritization. They are not structural engineering advice, an official AASHTO rating, or a substitute for inspection by a qualified engineer.
+- Gemini narrative, when configured, is generated from structured model output; it does not independently inspect the source image. Keep the deterministic risk engine as the authoritative score.
+- The dacl10k dataset is licensed CC BY-NC 4.0. Check the dataset and third-party model licenses before any commercial use or redistribution.
