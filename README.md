@@ -33,6 +33,56 @@ The following are historical results recorded for the four-class model in the ex
 
 The source experiment records also report GPU memory and latency measurements. Those hardware-specific figures have not been remeasured as part of this status update; see [MODEL_EVALUATION.md](MODEL_EVALUATION.md) and [EXPERIMENTS.md](EXPERIMENTS.md) for the recorded details.
 
+## Architecture Overview
+
+```text
+Bridge image
+	-> FastAPI upload endpoint
+	-> available trained segmentation checkpoint
+	-> deterministic risk assessment
+	-> inspection result JSON -> React dashboard
+						 |----> optional Gemini narrative
+						 `----> PDF report endpoint
+```
+
+The risk score is computed locally from model output. Gemini is an optional narrative layer and does not analyze the image directly. The dashboard and API run as separate development processes.
+
+## Project Structure
+
+```text
+backend/                 FastAPI app, routes, and response schemas
+configs/                 Training configurations
+checkpoints/              Git LFS model checkpoint
+frontend/                 React + Vite dashboard
+src/dataset/              Dataset schemas, rasterization, preparation, pseudo-labeling
+src/models/               Segmentation models, metrics, and thresholds
+src/risk_engine/          Risk scoring and condition-state rules
+src/report/                PDF report generation
+src/services/              Optional narrative generation
+tests/                    Rasterizer, risk, backend, and multi-label tests
+train.py                   Training entry point
+colab_train_t4.ipynb       Colab/cloud training workflow
+kaggle_train.ipynb         Kaggle training workflow
+```
+
+## API Endpoints
+
+| Method | Endpoint | Purpose |
+| :--- | :--- | :--- |
+| GET | `/api/health` | API and checkpoint availability status |
+| POST | `/api/inspect/upload` | Run segmentation and return inspection/risk results |
+| POST | `/api/inspect/narrative` | Generate an optional narrative from inspection data |
+| POST | `/api/inspect/report` | Generate a PDF inspection report |
+
+## Training Pipeline
+
+| Stage | Implementation | Current evidence |
+| :--- | :--- | :--- |
+| Dataset preparation | Unified manifests and multi-label rasterization | Implemented; training data is external to this repository |
+| Supervised training | SegFormer MiT-B5, 20-class config, 768×768 input | Code and cloud notebooks are present; no saved notebook execution or evaluated checkpoint is present |
+| Pseudo-labeling | Confidence-gated masks for unlabeled bridge imagery | Generator is implemented; no completed Stage-2 run is recorded here |
+| Evaluation | Per-class metrics and threshold tuning | Training/evaluation code is present; no 20-class result is documented in this checkout |
+
 ## Setup
 
 Requirements: Python 3.12 is the documented development target, Node.js/npm, and Git LFS if you need the tracked checkpoint. Training additionally needs the external datasets and a compatible GPU/TPU environment.
