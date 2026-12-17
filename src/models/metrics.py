@@ -9,9 +9,10 @@ class SegmentationMetrics:
     Computes per-class IoU, mean IoU (mIoU), Precision, and Recall for legacy single-label segmentation.
     """
 
-    def __init__(self, num_classes: int = 5, ignore_index: int = IGNORE_INDEX):
+    def __init__(self, num_classes: int = 5, ignore_index: int = IGNORE_INDEX, class_names: Optional[List[str]] = None):
         self.num_classes = num_classes
         self.ignore_index = ignore_index
+        self.class_names = list(class_names) if class_names is not None else list(TARGET_CLASSES)
         self.reset()
 
     def reset(self):
@@ -52,8 +53,10 @@ class SegmentationMetrics:
         precisions = []
         recalls = []
 
-        for cls_name in TARGET_CLASSES:
-            cls_idx = CLASS_TO_IDX[cls_name]
+        for offset, cls_name in enumerate(self.class_names):
+            cls_idx = CLASS_TO_IDX.get(cls_name, offset + 1)
+            if cls_idx >= self.num_classes:
+                continue
             intersection = self.total_intersection[cls_idx]
             union = self.total_union[cls_idx]
             tp = self.total_tp[cls_idx]

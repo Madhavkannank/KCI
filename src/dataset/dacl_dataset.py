@@ -105,10 +105,19 @@ class DACL10kDataset(Dataset):
         img_rgb = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2RGB)
 
         if self.use_multi_label and multi_path.exists():
-            npz_data = np.load(str(multi_path))
-            mask = npz_data["mask"] # Shape [4, H, W]
+            with np.load(str(multi_path)) as npz_data:
+                mask = npz_data["mask"]  # Shape [4, H, W]
         else:
-            mask = cv2.imread(str(mask_path), cv2.IMREAD_GRAYSCALE) # Shape [H, W]
+            mask = cv2.imread(str(mask_path), cv2.IMREAD_GRAYSCALE)  # Shape [H, W]
+            if mask is None:
+                raise RuntimeError(f"Failed to read mask at {mask_path}")
+            if self.use_multi_label:
+                # Convert indexed 2D mask (1..4) into [4, H, W] multi-label binary channels
+                mh, mw = mask.shape
+                ml = np.zeros((4, mh, mw), dtype=np.uint8)
+                for c in range(4):
+                    ml[c] = (mask == (c + 1)).astype(np.uint8)
+                mask = ml
 
         # Augment & Resize
         img_aug, mask_aug = self.apply_augmentations(img_rgb, mask) if hasattr(self, 'apply_augmentations') else self._apply_augmentations(img_rgb, mask)

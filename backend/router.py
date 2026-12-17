@@ -1,5 +1,7 @@
 import os
 import base64
+import binascii
+import threading
 from pathlib import Path
 from typing import Dict, List
 import numpy as np
@@ -18,6 +20,10 @@ from src.services.ai_narrative import generate_structural_narrative
 router = APIRouter()
 
 MODEL = None
+MODEL_LOAD_OK = False
+_MODEL_LOCK = threading.Lock()
+MAX_UPLOAD_BYTES = int(os.environ.get("KCI_MAX_UPLOAD_BYTES", 25 * 1024 * 1024))
+MAX_IMAGE_SIDE = int(os.environ.get("KCI_MAX_IMAGE_SIDE", 8192))
 MODEL_META: Dict = {
     "architecture": "FPN",
     "encoder_name": "efficientnet-b4",
@@ -57,78 +63,85 @@ def _find_checkpoint_path() -> Path:
 
 
 def load_model_if_needed():
-    global MODEL, MODEL_META
+    global MODEL, MODEL_META, MODEL_LOAD_OK
     if MODEL is not None:
         return MODEL
 
-    checkpoint_path = _find_checkpoint_path()
-    ckpt = None
-    if checkpoint_path.exists() and checkpoint_path.stat().st_size > 1024:
-        try:
-            ckpt = torch.load(checkpoint_path, map_location=DEVICE, weights_only=False)
-        except Exception as e:
-            print(f"[Backend] Warning: Failed to read checkpoint {checkpoint_path}: {e}")
+    with _MODEL_LOCK:
+        if MODEL is not None:
+            return MODEL
 
-    if ckpt and "classes" in ckpt:
-        classes = list(ckpt["classes"])
-        multi_label = bool(ckpt.get("multi_label", True))
-        arch = ckpt.get("architecture", "Segformer")
-        encoder = ckpt.get("encoder_name", "mit_b5")
-        img_size = int(ckpt.get("img_size", 768))
-        threshold = float(ckpt.get("threshold", 0.45))
-        class_thresholds = dict(ckpt.get("class_thresholds", {}))
-        num_out = len(classes) if multi_label else (len(classes) + 1)
-        model = DefectSegmentor(
-            architecture=arch,
-            encoder_name=encoder,
-            encoder_weights=None,
-            in_channels=3,
-            num_classes=num_out,
-        ).to(DEVICE)
-        MODEL_META = {
-            "architecture": arch,
-            "encoder_name": encoder,
-            "classes": classes,
-            "img_size": img_size,
-            "multi_label": multi_label,
-            "threshold": threshold,
-            "class_thresholds": class_thresholds,
-        }
-    else:
-        model = DefectSegmentorFPN(encoder_weights=None, num_classes=5).to(DEVICE)
-        MODEL_META = {
-            "architecture": "FPN",
-            "encoder_name": "efficientnet-b4",
-            "classes": list(TARGET_CLASSES),
-            "img_size": 640,
-            "multi_label": False,
-            "threshold": 0.5,
-            "class_thresholds": {},
-        }
+        checkpoint_path = _find_checkpoint_path()
+        ckpt = None
+        if checkpoint_path.exists() and checkpoint_path.stat().st_size > 1024:
+            try:
+                ckpt = torch.load(checkpoint_path, map_location=DEVICE, weights_only=False)
+            except Exception as e:
+                print(f"[Backend] Warning: Failed to read checkpoint {checkpoint_path}: {e}")
 
-    if ckpt and "model_state_dict" in ckpt:
-        try:
-            sd = {}
-            for k, v in ckpt["model_state_dict"].items():
-                nk = k
-                for prefix in ("module.", "_orig_mod."):
-                    if nk.startswith(prefix):
-                        nk = nk[len(prefix):]
-                sd[nk] = v
-            model.load_state_dict(sd)
-            print(
-                f"[Backend] Loaded {MODEL_META['architecture']}+{MODEL_META['encoder_name']} "
-                f"({len(MODEL_META['classes'])} classes) from {checkpoint_path} "
-                f"(mIoU: {ckpt.get('best_miou', 0.0):.4f})"
-            )
-        except Exception as e:
-            print(f"[Backend] Warning: Failed to load state_dict: {e}")
-    else:
-        print("[Backend] Warning: No trained model checkpoint found yet. Running in initial evaluation mode.")
+        if ckpt and "classes" in ckpt:
+            classes = list(ckpt["classes"])
+            multi_label = bool(ckpt.get("multi_label", True))
+            arch = ckpt.get("architecture", "Segformer")
+            encoder = ckpt.get("encoder_name", "mit_b5")
+            img_size = int(ckpt.get("img_size", 768))
+            threshold = float(ckpt.get("threshold", 0.45))
+            class_thresholds = dict(ckpt.get("class_thresholds", {}))
+            num_out = len(classes) if multi_label else (len(classes) + 1)
+            model = DefectSegmentor(
+                architecture=arch,
+                encoder_name=encoder,
+                encoder_weights=None,
+                in_channels=3,
+                num_classes=num_out,
+            ).to(DEVICE)
+            MODEL_META = {
+                "architecture": arch,
+                "encoder_name": encoder,
+                "classes": classes,
+                "img_size": img_size,
+                "multi_label": multi_label,
+                "threshold": threshold,
+                "class_thresholds": class_thresholds,
+            }
+        else:
+            model = DefectSegmentorFPN(encoder_weights=None, num_classes=5).to(DEVICE)
+            MODEL_META = {
+                "architecture": "FPN",
+                "encoder_name": "efficientnet-b4",
+                "classes": list(TARGET_CLASSES),
+                "img_size": 640,
+                "multi_label": False,
+                "threshold": 0.5,
+                "class_thresholds": {},
+            }
 
-    model.eval()
-    MODEL = model
-    return MODEL
+        loaded_ok = False
+        if ckpt and "model_state_dict" in ckpt:
+            try:
+                sd = {}
+                for k, v in ckpt["model_state_dict"].items():
+                    nk = k
+                    for prefix in ("module.", "_orig_mod."):
+                        if nk.startswith(prefix):
+                            nk = nk[len(prefix):]
+                    sd[nk] = v
+                model.load_state_dict(sd)
+                loaded_ok = True
+                print(
+                    f"[Backend] Loaded {MODEL_META['architecture']}+{MODEL_META['encoder_name']} "
+                    f"({len(MODEL_META['classes'])} classes) from {checkpoint_path} "
+                    f"(mIoU: {ckpt.get('best_miou', 0.0):.4f})"
+                )
+            except Exception as e:
+                print(f"[Backend] Warning: Failed to load state_dict: {e}")
+        else:
+            print("[Backend] Warning: No trained model checkpoint found yet. Running in initial evaluation mode.")
+
+        model.eval()
+        MODEL_LOAD_OK = loaded_ok
+        MODEL = model
+        return MODEL
 
 
 def _normalize_rgb(img_rgb: np.ndarray) -> torch.Tensor:
@@ -148,10 +161,16 @@ def _predict_probs(model, img_rgb: np.ndarray, tile_size: int, multi_label: bool
     """
     h, w = img_rgb.shape[:2]
     if max(h, w) <= tile_size:
-        resized = cv2.resize(img_rgb, (tile_size, tile_size), interpolation=cv2.INTER_LINEAR)
-        logits = model(_normalize_rgb(resized))
+        # Preserve aspect ratio by scaling longest side to tile_size and padding
+        scale = tile_size / float(max(h, w))
+        new_h = max(1, int(round(h * scale)))
+        new_w = max(1, int(round(w * scale)))
+        resized = cv2.resize(img_rgb, (new_w, new_h), interpolation=cv2.INTER_LINEAR)
+        padded = np.zeros((tile_size, tile_size, 3), dtype=np.uint8)
+        padded[:new_h, :new_w] = resized
+        logits = model(_normalize_rgb(padded))
         probs = torch.sigmoid(logits) if multi_label else torch.softmax(logits, dim=1)
-        probs_np = probs.squeeze(0).cpu().numpy()
+        probs_np = probs.squeeze(0).cpu().numpy()[:, :new_h, :new_w]
         return np.stack(
             [cv2.resize(probs_np[c], (w, h), interpolation=cv2.INTER_LINEAR) for c in range(probs_np.shape[0])],
             axis=0,
@@ -259,14 +278,14 @@ def _compute_real_confidences(
 def health_check():
     gpu_avail = torch.cuda.is_available()
     gpu_name = torch.cuda.get_device_name(0) if gpu_avail else None
-    checkpoint_path = _find_checkpoint_path()
+    load_model_if_needed()
 
     return HealthResponse(
         status="online",
         gpu_available=gpu_avail,
         gpu_name=gpu_name,
         pytorch_version=torch.__version__,
-        model_loaded=checkpoint_path.exists() and checkpoint_path.stat().st_size > 1024,
+        model_loaded=MODEL_LOAD_OK,
         architecture=MODEL_META.get("architecture"),
         encoder_name=MODEL_META.get("encoder_name"),
         num_classes=len(MODEL_META.get("classes", [])),
@@ -274,11 +293,14 @@ def health_check():
 
 
 @router.post("/inspect/upload", response_model=RiskAssessmentResponse)
-async def inspect_image(file: UploadFile = File(...)):
+def inspect_image(file: UploadFile = File(...)):
     if not file.content_type or not file.content_type.startswith("image/"):
         raise HTTPException(status_code=400, detail="Uploaded file must be an image.")
 
-    contents = await file.read()
+    contents = file.file.read(MAX_UPLOAD_BYTES + 1)
+    if len(contents) > MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=413, detail=f"Image exceeds max upload size ({MAX_UPLOAD_BYTES} bytes).")
+
     nparr = np.frombuffer(contents, np.uint8)
     img_bgr = cv2.imdecode(nparr, cv2.IMREAD_COLOR)
 
@@ -286,7 +308,15 @@ async def inspect_image(file: UploadFile = File(...)):
         raise HTTPException(status_code=400, detail="Could not decode image.")
 
     h, w = img_bgr.shape[:2]
+    if max(h, w) > MAX_IMAGE_SIDE:
+        raise HTTPException(status_code=400, detail=f"Image dimensions ({w}x{h}) exceed max side {MAX_IMAGE_SIDE}.")
+
     model = load_model_if_needed()
+    if not MODEL_LOAD_OK and os.environ.get("KCI_ALLOW_UNTRAINED") != "1":
+        raise HTTPException(
+            status_code=503,
+            detail="No trained model checkpoint is loaded. Run `git lfs pull` or set KCI_CHECKPOINT_PATH.",
+        )
     img_size = MODEL_META["img_size"]
     classes = MODEL_META["classes"]
     multi_label = MODEL_META["multi_label"]
@@ -310,8 +340,10 @@ async def inspect_image(file: UploadFile = File(...)):
     risk_result["ai_engineering_narrative"] = generate_structural_narrative(risk_result)
 
     overlay_bgr = draw_overlay(img_bgr, pred_mask, class_names=classes)
-    _, orig_buf = cv2.imencode(".jpg", img_bgr)
-    _, over_buf = cv2.imencode(".jpg", overlay_bgr)
+    ok_orig, orig_buf = cv2.imencode(".jpg", img_bgr)
+    ok_over, over_buf = cv2.imencode(".jpg", overlay_bgr)
+    if not ok_orig or not ok_over:
+        raise HTTPException(status_code=500, detail="Failed to encode output images.")
 
     risk_result["image_width"] = w
     risk_result["image_height"] = h
@@ -322,7 +354,7 @@ async def inspect_image(file: UploadFile = File(...)):
 
 
 @router.post("/inspect/narrative")
-async def generate_narrative_endpoint(payload: dict):
+def generate_narrative_endpoint(payload: dict):
     assessment = payload.get("assessment_data", {})
     api_key = payload.get("api_key")
     narrative = generate_structural_narrative(assessment, api_key=api_key)
@@ -330,17 +362,23 @@ async def generate_narrative_endpoint(payload: dict):
 
 
 @router.post("/inspect/report")
-async def generate_report_endpoint(inspection_data: dict):
+def generate_report_endpoint(inspection_data: dict):
     orig_b64 = inspection_data.get("original_image_base64")
     over_b64 = inspection_data.get("overlay_image_base64")
 
     if not orig_b64 or not over_b64:
         raise HTTPException(status_code=400, detail="Missing image base64 data for PDF report.")
 
-    orig_bytes = base64.b64decode(orig_b64)
-    over_bytes = base64.b64decode(over_b64)
+    try:
+        orig_bytes = base64.b64decode(orig_b64, validate=True)
+        over_bytes = base64.b64decode(over_b64, validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=f"Invalid base64 image payload: {exc}")
 
-    pdf_bytes = generate_pdf_report(orig_bytes, over_bytes, inspection_data)
+    try:
+        pdf_bytes = generate_pdf_report(orig_bytes, over_bytes, inspection_data)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Failed to generate PDF report: {exc}")
 
     return Response(
         content=pdf_bytes,

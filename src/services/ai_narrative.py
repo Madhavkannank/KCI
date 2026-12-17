@@ -4,7 +4,7 @@ Provides grounded, AI-generated engineering commentary, spatial trajectory analy
 probable root-cause degradation hypotheses, and suggested human follow-up procedures
 based on structured computer vision and deterministic risk assessment outputs.
 
-Uses Google Gemini API (gemini-3.6-flash) for dynamic, unscripted report narrative generation,
+Uses Google Gemini API (configurable via GEMINI_MODEL, default gemini-2.5-flash) for dynamic, unscripted report narrative generation,
 with a minimal deterministic fallback reserved exclusively for offline/no-key execution.
 """
 
@@ -41,7 +41,11 @@ def generate_deterministic_fallback(assessment: Dict[str, Any]) -> Dict[str, Any
     )
     trajectory = "Spatial cluster analysis indicates localized surface anomaly concentration."
 
-    if has_rebar or has_rust:
+    if not defect_types:
+        root_cause = "No structural or surface defects detected above threshold."
+        follow_up = "Continue routine scheduled visual inspection."
+        ndt = ["Routine Visual Inspection"]
+    elif has_rebar or has_rust:
         root_cause = "Probable Hypothesis: Active corrosion or exposed reinforcing steel causing expansive pressure and section loss."
         follow_up = "Prioritize prompt in-situ physical review and rebar caliper survey."
         ndt = ["Ultrasonic Pulse Velocity (UPV)", "Rebound Hammer (ASTM C805)", "Cover Meter GPR", "Half-Cell Potential"]
@@ -70,7 +74,7 @@ def generate_structural_narrative(
 ) -> Dict[str, Any]:
     """
     DYNAMIC AI REPORT NARRATIVE:
-    Calls Google Gemini API (gemini-3.6-flash) to write a completely custom, dynamic,
+    Calls Google Gemini API (default gemini-2.5-flash, override via GEMINI_MODEL) to write a completely custom, dynamic,
     unscripted engineering inspection report narrative for the provided image analysis.
     """
     active_key = api_key or os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
@@ -125,8 +129,9 @@ def generate_structural_narrative(
             "}"
         )
 
+        model_name = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash")
         model = genai.GenerativeModel(
-            model_name="gemini-3.6-flash",
+            model_name=model_name,
             generation_config={"response_mime_type": "application/json"}
         )
 
@@ -134,12 +139,17 @@ def generate_structural_narrative(
         response = model.generate_content(prompt)
         
         result_json = json.loads(response.text)
+        if not isinstance(result_json, dict):
+            raise ValueError("Gemini response JSON must be an object")
+        ndt_val = result_json.get("recommended_ndt")
+        if isinstance(ndt_val, str):
+            result_json["recommended_ndt"] = [ndt_val]
+        elif not isinstance(ndt_val, list):
+            result_json["recommended_ndt"] = []
         result_json["source"] = "gemini_ai_assistant"
-        result_json["model_used"] = "gemini-3.6-flash"
+        result_json["model_used"] = model_name
         return result_json
 
     except Exception as e:
         print(f"[AI Narrative] Gemini call failed ({e}). Falling back to offline engine.")
-        fallback = generate_deterministic_fallback(assessment)
-        fallback["error_note"] = str(e)
-        return fallback
+        return generate_deterministic_fallback(assessment)

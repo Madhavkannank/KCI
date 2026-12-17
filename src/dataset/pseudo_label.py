@@ -30,11 +30,19 @@ IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".bmp", ".webp"}
 
 def _detect_device(requested: str = "auto") -> torch.device:
     if requested == "auto":
+        try:
+            import torch_xla.core.xla_model as xm
+            return xm.xla_device()
+        except Exception:
+            pass
         if hasattr(torch, "tpu") and torch.tpu.is_available():
             return torch.device("tpu")
         if torch.cuda.is_available():
             return torch.device("cuda")
         return torch.device("cpu")
+    if requested == "xla":
+        import torch_xla.core.xla_model as xm
+        return xm.xla_device()
     return torch.device(requested)
 
 
@@ -75,16 +83,18 @@ def generate_pseudo_labels(
     device = _detect_device(device_str)
     ckpt = torch.load(checkpoint_path, map_location="cpu", weights_only=False)
     classes = list(ckpt.get("classes", ALL_20_CLASSES))
+    multi_label = bool(ckpt.get("multi_label", True))
     arch = ckpt.get("architecture", "Segformer")
     encoder = ckpt.get("encoder_name", "mit_b5")
     img_size = int(ckpt.get("img_size", 768))
+    num_out = len(classes) if multi_label else (len(classes) + 1)
 
     model = DefectSegmentor(
         architecture=arch,
         encoder_name=encoder,
         encoder_weights=None,
         in_channels=3,
-        num_classes=len(classes),
+        num_classes=num_out,
     ).to(device)
     model.load_state_dict(_strip_state_dict_prefixes(ckpt["model_state_dict"]))
     model.eval()
@@ -128,21 +138,44 @@ def generate_pseudo_labels(
             cv2.imwrite(str(final_img_p), img_bgr, [cv2.IMWRITE_JPEG_QUALITY, 92])
 
         img_rgb = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2RGB)
-        resized = cv2.resize(img_rgb, (img_size, img_size), interpolation=cv2.INTER_LINEAR)
-        norm = (resized.astype(np.float32) / 255.0 - mean) / std
+        # Aspect-ratio-preserving LongestMaxSize + PadIfNeeded matching UnifiedDefectDataset
+        scale_in = img_size / float(max(h, w))
+        in_w = max(1, int(round(w * scale_in)))
+        in_h = max(1, int(round(h * scale_in)))
+        resized = cv2.resize(img_rgb, (in_w, in_h), interpolation=cv2.INTER_LINEAR)
+        padded = np.zeros((img_size, img_size, 3), dtype=np.uint8)
+        padded[:in_h, :in_w] = resized
+        norm = (padded.astype(np.float32) / 255.0 - mean) / std
         tensor_in = torch.from_numpy(norm.transpose(2, 0, 1)).unsqueeze(0).to(device)
 
         use_amp = device.type in ("cuda", "tpu", "xla")
         amp_dtype = torch.float16 if device.type == "cuda" else torch.bfloat16
-        with torch.amp.autocast(device.type, dtype=amp_dtype, enabled=use_amp):
+        try:
+            amp_ctx_a = torch.amp.autocast(device.type, dtype=amp_dtype, enabled=use_amp)
+        except (RuntimeError, ValueError):
+            amp_ctx_a = torch.amp.autocast("cpu", enabled=False)
+        with amp_ctx_a:
             logits = model(tensor_in)
-        probs_a = torch.sigmoid(logits.float())
+        probs_a = torch.sigmoid(logits.float()) if multi_label else torch.softmax(logits.float(), dim=1)
         del logits
-        with torch.amp.autocast(device.type, dtype=amp_dtype, enabled=use_amp):
+        try:
+            amp_ctx_b = torch.amp.autocast(device.type, dtype=amp_dtype, enabled=use_amp)
+        except (RuntimeError, ValueError):
+            amp_ctx_b = torch.amp.autocast("cpu", enabled=False)
+        with amp_ctx_b:
             flipped = model(torch.flip(tensor_in, dims=[3]))
-        probs_b = torch.flip(torch.sigmoid(flipped.float()), dims=[3])
+        probs_b = torch.flip(
+            torch.sigmoid(flipped.float()) if multi_label else torch.softmax(flipped.float(), dim=1),
+            dims=[3],
+        )
         del flipped
-        probs = (0.5 * (probs_a + probs_b)).squeeze(0).cpu().numpy()
+        probs_full = (0.5 * (probs_a + probs_b)).squeeze(0).cpu().numpy()[:, :in_h, :in_w]
+        if not multi_label:
+            probs_full = probs_full[1:]
+        probs = np.stack(
+            [cv2.resize(probs_full[c], (w, h), interpolation=cv2.INTER_LINEAR) for c in range(probs_full.shape[0])],
+            axis=0,
+        )
 
         valid_classes: List[str] = []
         present_classes: List[str] = []

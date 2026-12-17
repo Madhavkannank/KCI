@@ -1,4 +1,4 @@
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 from typing import List, Dict, Any, Optional
 
 
@@ -8,6 +8,7 @@ class DefectItem(BaseModel):
     area_percentage: float
     confidence: float
     severity_weight: float
+    extent_index: Optional[float] = None
     bounding_box: Dict[str, int]
     centroid: Dict[str, float]
     risk_score: float
@@ -34,6 +35,8 @@ class RiskAssessmentResponse(BaseModel):
 
 
 class HealthResponse(BaseModel):
+    model_config = ConfigDict(protected_namespaces=())
+
     status: str
     gpu_available: bool
     gpu_name: Optional[str] = None

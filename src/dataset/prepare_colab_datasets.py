@@ -115,13 +115,17 @@ def _collect_image_mask_pairs(ds_dir: Path) -> List[Tuple[Path, Path]]:
     ]
 
     if img_dirs and mask_dirs:
-        mask_lookup: Dict[str, Path] = {}
+        # Pair each image dir with a sibling/same-parent mask dir first to avoid cross-split stem collisions
+        mask_dir_by_parent = {md.parent: md for md in mask_dirs}
+        global_mask_lookup: Dict[str, Path] = {}
         for md in mask_dirs:
-            mask_lookup.update(_index_masks_by_stem(md))
+            global_mask_lookup.update(_index_masks_by_stem(md))
         for idir in img_dirs:
+            local_md = mask_dir_by_parent.get(idir.parent)
+            local_lookup = _index_masks_by_stem(local_md) if local_md is not None else global_mask_lookup
             for img_p in sorted(idir.rglob("*")):
                 if img_p.is_file() and img_p.suffix.lower() in IMAGE_EXTS:
-                    m = mask_lookup.get(img_p.stem)
+                    m = local_lookup.get(img_p.stem)
                     if m is not None:
                         pairs.append((img_p, m))
         if pairs:
@@ -147,7 +151,7 @@ def _ingest_dacl10k_voxel51(
     """Ingests Hugging Face Voxel51/dacl10k (`samples.json` + `data/`)."""
     samples_json = dacl_root / "samples.json"
     records: List[Dict[str, Any]] = []
-    unlabeled_dir = dacl_root.parent / "dacl10k_unlabeled"
+    unlabeled_dir = out_cache_dir / "dacl10k_unlabeled"
 
     with open(samples_json, "r", encoding="utf-8") as f:
         payload = json.load(f)
@@ -333,10 +337,12 @@ def ingest_s2ds(s2ds_dir: Path, out_cache_dir: Path, max_side: int = 1024) -> Li
             cls_name for pix_str, cls_name in pixel_to_class.items() if int(pix_str) in unique_vals
         })
 
+        parts_lower = {p.lower() for p in img_p.parts}
+        inferred_split = "val" if ("val" in parts_lower or "validation" in parts_lower or "val_img" in parts_lower) else ("test" if ("test" in parts_lower or "test_img" in parts_lower) else "train")
         records.append({
-            "sample_id": f"s2ds_train_{img_p.stem}",
+            "sample_id": f"s2ds_{inferred_split}_{idx:06d}_{img_p.stem}",
             "dataset": "s2ds",
-            "split": "train",
+            "split": inferred_split,
             "image_path": str(final_img_p),
             "mask_path": str(final_msk_p),
             "mask_format": "png",
@@ -369,10 +375,12 @@ def ingest_vt_corrosion(vt_dir: Path, out_cache_dir: Path, max_side: int = 1024)
         else:
             final_msk_p = mask_p
 
+        parts_lower = {p.lower() for p in img_p.parts}
+        inferred_split = "val" if ("val" in parts_lower or "validation" in parts_lower or "val_img" in parts_lower) else ("test" if ("test" in parts_lower or "test_img" in parts_lower) else "train")
         records.append({
-            "sample_id": f"vt_corrosion_train_{img_p.stem}",
+            "sample_id": f"vt_corrosion_{inferred_split}_{idx:06d}_{img_p.stem}",
             "dataset": "vt_corrosion",
-            "split": "train",
+            "split": inferred_split,
             "image_path": str(final_img_p),
             "mask_path": str(final_msk_p),
             "mask_format": "png",
@@ -419,7 +427,7 @@ def ingest_indexed_dataset(
             cls_name for pix_str, cls_name in pixel_to_class.items() if int(pix_str) in unique_vals
         })
         records.append({
-            "sample_id": f"{dataset_name}_{split}_{img_p.stem}",
+            "sample_id": f"{dataset_name}_{split}_{idx:06d}_{img_p.stem}",
             "dataset": dataset_name,
             "split": split,
             "image_path": str(final_img_p),
@@ -451,21 +459,23 @@ def ingest_binary_crack_dataset(
         img_hdr = cv2.imread(str(img_p))
         if img_hdr is None:
             continue
+        raw_msk = cv2.imread(str(mask_p), cv2.IMREAD_GRAYSCALE)
+        if raw_msk is None:
+            continue
         h, w = img_hdr.shape[:2]
         if max_side > 0 and max(h, w) > max_side:
-            raw_msk = cv2.imread(str(mask_p), cv2.IMREAD_GRAYSCALE)
-            if raw_msk is None:
-                continue
             final_img_p, resized_msk, _ = _resize_pair_if_needed(img_p, raw_msk, out_img, max_side)
             out_msk.parent.mkdir(parents=True, exist_ok=True)
             cv2.imwrite(str(out_msk), resized_msk)
             final_msk_p = out_msk
+            has_defect = bool(np.any(resized_msk > 127))
         else:
             final_img_p = img_p
             final_msk_p = mask_p
+            has_defect = bool(np.any(raw_msk > 127))
 
         records.append({
-            "sample_id": f"{dataset_name}_{split}_{img_p.stem}",
+            "sample_id": f"{dataset_name}_{split}_{idx:06d}_{img_p.stem}",
             "dataset": dataset_name,
             "split": split,
             "image_path": str(final_img_p),
@@ -474,7 +484,7 @@ def ingest_binary_crack_dataset(
             "binary_class": binary_class,
             "binary_threshold": 127,
             "valid_classes": [binary_class],
-            "present_classes": [binary_class],
+            "present_classes": [binary_class] if has_defect else [],
         })
         if (idx + 1) % 500 == 0:
             gc.collect()

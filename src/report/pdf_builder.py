@@ -25,21 +25,27 @@ def draw_footer_banner(page: fitz.Page, disclaimer_text: str, page_num: int, tot
     """Draws bottom footer with standard disclaimer and dataset attribution."""
     page.draw_rect(fitz.Rect(30, 804, 565, 834), color=(0.88, 0.90, 0.94), fill=(0.96, 0.97, 0.99))
     page.insert_text(fitz.Point(38, 816), disclaimer_text, fontsize=7.8, color=(0.35, 0.35, 0.35))
-    page.insert_text(fitz.Point(38, 826), "Dataset Attribution: dacl10k (CC BY-NC 4.0). Core Vision: FPN-EfficientNetB4 (MIT). SIH 2026 T8-P4.", fontsize=7.8, color=(0.35, 0.35, 0.35))
+    page.insert_text(fitz.Point(38, 826), "Dataset Attribution: dacl10k (CC BY-NC 4.0). Core Vision: KCI Segmentation Pipeline. SIH 2026 T8-P4.", fontsize=7.8, color=(0.35, 0.35, 0.35))
     page.insert_text(fitz.Point(515, 821), f"Page {page_num} of {total_pages}", fontsize=8.2, color=(0.4, 0.4, 0.4))
 
 def wrap_text_lines(text: str, max_chars: int = 70) -> List[str]:
     """Wraps text into neat lines for PDF paragraph rendering."""
-    words = str(text).split()
     lines = []
-    current_line = []
-    for w in words:
-        current_line.append(w)
-        if len(" ".join(current_line)) > max_chars:
+    for paragraph in str(text).splitlines() or [""]:
+        words = paragraph.split()
+        if not words:
+            lines.append("")
+            continue
+        current_line: List[str] = []
+        for w in words:
+            candidate = " ".join(current_line + [w])
+            if current_line and len(candidate) > max_chars:
+                lines.append(" ".join(current_line))
+                current_line = [w]
+            else:
+                current_line.append(w)
+        if current_line:
             lines.append(" ".join(current_line))
-            current_line = []
-    if current_line:
-        lines.append(" ".join(current_line))
     return lines
 
 def generate_pdf_report(
@@ -58,11 +64,11 @@ def generate_pdf_report(
     rating = str(inspection_data.get("condition_rating", "Fair"))
     cs_state = str(inspection_data.get("condition_state", "CS2"))
     priority = str(inspection_data.get("priority_level", "Medium"))
-    defects = inspection_data.get("defects", [])
-    total_regions = int(inspection_data.get("total_defects_found", len(defects)))
+    defects = inspection_data.get("defects") or []
+    total_regions = int(inspection_data.get("total_defects_found") or len(defects))
     co_occur = bool(inspection_data.get("co_occurrence_detected", False))
-    comp_factor = float(inspection_data.get("compounding_factor", 1.20 if co_occur else 1.0))
-    narrative = inspection_data.get("ai_engineering_narrative", {})
+    comp_factor = float(inspection_data.get("compounding_factor") or (1.20 if co_occur else 1.0))
+    narrative = inspection_data.get("ai_engineering_narrative") or {}
 
     now_str = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     insp_id = f"INSP-{int(time.time()) % 1000000:06d}-T8"
@@ -165,27 +171,33 @@ def generate_pdf_report(
             bg_c = (0.95, 0.97, 0.99) if idx % 2 == 0 else (1, 1, 1)
             p1.draw_rect(fitz.Rect(30, row_y, 565, row_y + 18), color=(0.88, 0.90, 0.94), fill=bg_c)
             
-            cx = d.get("centroid", {}).get("x", 0.0)
-            cy = d.get("centroid", {}).get("y", 0.0)
-            bw = d.get("bounding_box", {}).get("width", 0)
-            bh = d.get("bounding_box", {}).get("height", 0)
+            centroid = d.get("centroid") or {}
+            bbox = d.get("bounding_box") or {}
+            cx = float(centroid.get("x") or 0.0)
+            cy = float(centroid.get("y") or 0.0)
+            bw = int(bbox.get("width") or 0)
+            bh = int(bbox.get("height") or 0)
+            area_pct = float(d.get("area_percentage") or 0.0)
+            conf = float(d.get("confidence") if d.get("confidence") is not None else 0.85)
+            sev_w = float(d.get("severity_weight") if d.get("severity_weight") is not None else 0.20)
 
             p1.insert_text(fitz.Point(36, row_y + 13), f"#{d.get('inspection_priority', idx+1)}", fontsize=8.2, color=(0.1, 0.1, 0.1), fontname="helv")
-            p1.insert_text(fitz.Point(72, row_y + 13), str(d.get("defect_type")), fontsize=8.2, color=(0.1, 0.1, 0.1), fontname="helv")
+            p1.insert_text(fitz.Point(72, row_y + 13), str(d.get("defect_type", "Unknown")), fontsize=8.2, color=(0.1, 0.1, 0.1), fontname="helv")
             p1.insert_text(fitz.Point(175, row_y + 13), f"x: {cx:.1f}, y: {cy:.1f}", fontsize=8.2, color=(0.25, 0.25, 0.25))
             p1.insert_text(fitz.Point(285, row_y + 13), f"[{bw} x {bh}]", fontsize=8.2, color=(0.35, 0.35, 0.35))
-            p1.insert_text(fitz.Point(360, row_y + 13), f"{d.get('area_percentage'):.3f}%", fontsize=8.2, color=(0.15, 0.15, 0.15))
-            p1.insert_text(fitz.Point(420, row_y + 13), f"{d.get('confidence', 0.85)*100:.0f}%", fontsize=8.2, color=(0.2, 0.2, 0.2))
+            p1.insert_text(fitz.Point(360, row_y + 13), f"{area_pct:.3f}%", fontsize=8.2, color=(0.15, 0.15, 0.15))
+            p1.insert_text(fitz.Point(420, row_y + 13), f"{conf*100:.0f}%", fontsize=8.2, color=(0.2, 0.2, 0.2))
             
-            r_score = float(d.get('risk_score', 0.0))
+            r_score = float(d.get('risk_score') or 0.0)
             score_color = (0.75, 0.1, 0.1) if r_score >= 40 else (0.2, 0.2, 0.2)
             p1.insert_text(fitz.Point(475, row_y + 13), f"{r_score:.1f}", fontsize=8.2, color=score_color, fontname="helv")
-            p1.insert_text(fitz.Point(525, row_y + 13), f"W={d.get('severity_weight', 0.20):.2f}", fontsize=8.2, color=(0.4, 0.4, 0.4))
+            p1.insert_text(fitz.Point(525, row_y + 13), f"W={sev_w:.2f}", fontsize=8.2, color=(0.4, 0.4, 0.4))
             
             row_y += 18
 
     # Note on Table Truncation
-    p1.insert_text(fitz.Point(32, row_y + 15), f"* Displaying top {len(top_10_defects)} highest-priority defect regions . Full breakdown continued on Page 2.", fontsize=7.8, color=(0.45, 0.45, 0.45))
+    if top_10_defects:
+        p1.insert_text(fitz.Point(32, row_y + 15), f"* Displaying top {len(top_10_defects)} highest-priority defect regions. Full breakdown continued on Page 2.", fontsize=7.8, color=(0.45, 0.45, 0.45))
 
     draw_footer_banner(p1, "Kandhari Construction Intelligence. Standards-Informed Prototype Condition Assessment.", 1, 3)
 
@@ -216,19 +228,24 @@ def generate_pdf_report(
             bg_c = (0.95, 0.97, 0.99) if idx % 2 == 0 else (1, 1, 1)
             p2.draw_rect(fitz.Rect(30, curr_y, 565, curr_y + 17), color=(0.88, 0.90, 0.94), fill=bg_c)
             
-            cx = d.get("centroid", {}).get("x", 0.0)
-            cy = d.get("centroid", {}).get("y", 0.0)
-            bw = d.get("bounding_box", {}).get("width", 0)
-            bh = d.get("bounding_box", {}).get("height", 0)
+            centroid = d.get("centroid") or {}
+            bbox = d.get("bounding_box") or {}
+            cx = float(centroid.get("x") or 0.0)
+            cy = float(centroid.get("y") or 0.0)
+            bw = int(bbox.get("width") or 0)
+            bh = int(bbox.get("height") or 0)
+            area_pct = float(d.get("area_percentage") or 0.0)
+            conf = float(d.get("confidence") if d.get("confidence") is not None else 0.85)
+            sev_w = float(d.get("severity_weight") if d.get("severity_weight") is not None else 0.20)
 
             p2.insert_text(fitz.Point(36, curr_y + 12), f"#{d.get('inspection_priority', idx+11)}", fontsize=8.0, color=(0.1, 0.1, 0.1), fontname="helv")
-            p2.insert_text(fitz.Point(72, curr_y + 12), str(d.get("defect_type")), fontsize=8.0, color=(0.1, 0.1, 0.1), fontname="helv")
+            p2.insert_text(fitz.Point(72, curr_y + 12), str(d.get("defect_type", "Unknown")), fontsize=8.0, color=(0.1, 0.1, 0.1), fontname="helv")
             p2.insert_text(fitz.Point(175, curr_y + 12), f"x: {cx:.1f}, y: {cy:.1f}", fontsize=8.0, color=(0.25, 0.25, 0.25))
             p2.insert_text(fitz.Point(285, curr_y + 12), f"[{bw} x {bh}]", fontsize=8.0, color=(0.35, 0.35, 0.35))
-            p2.insert_text(fitz.Point(360, curr_y + 12), f"{d.get('area_percentage'):.3f}%", fontsize=8.0, color=(0.15, 0.15, 0.15))
-            p2.insert_text(fitz.Point(420, curr_y + 12), f"{d.get('confidence', 0.85)*100:.0f}%", fontsize=8.0, color=(0.2, 0.2, 0.2))
-            p2.insert_text(fitz.Point(475, curr_y + 12), f"{float(d.get('risk_score', 0.0)):.1f}", fontsize=8.0, color=(0.2, 0.2, 0.2))
-            p2.insert_text(fitz.Point(525, curr_y + 12), f"W={d.get('severity_weight', 0.20):.2f}", fontsize=8.0, color=(0.4, 0.4, 0.4))
+            p2.insert_text(fitz.Point(360, curr_y + 12), f"{area_pct:.3f}%", fontsize=8.0, color=(0.15, 0.15, 0.15))
+            p2.insert_text(fitz.Point(420, curr_y + 12), f"{conf*100:.0f}%", fontsize=8.0, color=(0.2, 0.2, 0.2))
+            p2.insert_text(fitz.Point(475, curr_y + 12), f"{float(d.get('risk_score') or 0.0):.1f}", fontsize=8.0, color=(0.2, 0.2, 0.2))
+            p2.insert_text(fitz.Point(525, curr_y + 12), f"W={sev_w:.2f}", fontsize=8.0, color=(0.4, 0.4, 0.4))
             curr_y += 17
 
     curr_y += 28
@@ -329,12 +346,18 @@ def generate_pdf_report(
     p3_y += 8
 
     follow_up_txt = narrative.get("suggested_follow_up", "Detailed physical examination recommended for all CS3/CS4 priority defect locations.")
-    ndt_list = narrative.get("recommended_ndt", [
-        "Ultrasonic Pulse Velocity (UPV) testing",
-        "Rebound Hammer Testing (IS 13311 / ASTM C805)",
-        "Cover Meter / GPR Rebar Depth Survey",
-        "Half-Cell Potential Measurement (ASTM C876)"
-    ])
+    ndt_raw = narrative.get("recommended_ndt")
+    if isinstance(ndt_raw, str):
+        ndt_list = [ndt_raw]
+    elif isinstance(ndt_raw, list) and ndt_raw:
+        ndt_list = [str(item) for item in ndt_raw]
+    else:
+        ndt_list = [
+            "Ultrasonic Pulse Velocity (UPV) testing",
+            "Rebound Hammer Testing (IS 13311 / ASTM C805)",
+            "Cover Meter / GPR Rebar Depth Survey",
+            "Half-Cell Potential Measurement (ASTM C876)",
+        ]
 
     fu_lines = wrap_text_lines(f"- {follow_up_txt}", max_chars=72)
     ndt_str = ", ".join(ndt_list)
@@ -384,7 +407,7 @@ def generate_pdf_report(
     p3_y += 8
 
     lic_1 = wrap_text_lines("• Primary Dataset: dacl10k Benchmark Dataset (Roesch et al., IEEE/CVF WACV 2024), licensed under CC BY-NC 4.0 (Non-Commercial).", max_chars=78)
-    lic_2 = wrap_text_lines("• Core Architecture Software Stack: PyTorch 2.13 (BSD), segmentation_models_pytorch (MIT), OpenCV (Apache-2.0), FastAPI (MIT).", max_chars=78)
+    lic_2 = wrap_text_lines("• Core Architecture Software Stack: PyTorch (BSD), segmentation_models_pytorch (MIT), OpenCV (Apache-2.0), FastAPI (MIT).", max_chars=78)
 
     all_lic = lic_1 + lic_2
     lic_h = 16 + len(all_lic) * 13

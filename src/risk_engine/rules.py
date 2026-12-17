@@ -53,7 +53,9 @@ CONDITION_STATES = [
 
 def get_condition_state(risk_score: float) -> dict:
     score = max(0.0, min(100.0, risk_score))
-    for cs in CONDITION_STATES:
-        if cs["min_score"] <= score <= cs["max_score"]:
+    for idx, cs in enumerate(CONDITION_STATES):
+        is_last = idx == len(CONDITION_STATES) - 1
+        in_upper = score <= cs["max_score"] if is_last else score < cs["max_score"]
+        if cs["min_score"] <= score and in_upper:
             return cs
     return CONDITION_STATES[-1]

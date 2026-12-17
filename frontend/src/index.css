@@ -155,6 +155,11 @@ h1, h2, h3, h4 {
   width: 8px;
   height: 8px;
   border-radius: 50%;
+  background-color: var(--cs4-severe);
+  box-shadow: 0 0 8px var(--cs4-severe);
+}
+
+.status-dot.active {
   background-color: var(--cs1-good);
   box-shadow: 0 0 8px var(--cs1-good);
 }
@@ -334,6 +339,7 @@ h1, h2, h3, h4 {
 
 .pulse-ring-anim {
   animation: pulse-ring 1.8s infinite cubic-bezier(0.215, 0.61, 0.355, 1);
+  transform-box: fill-box;
   transform-origin: center;
 }
 

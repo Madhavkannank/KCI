@@ -11,11 +11,15 @@ app = FastAPI(
     version="1.0.0"
 )
 
-# Enable CORS for React + Vite Frontend
+import os
+
+# Enable CORS for React + Vite Frontend (use explicit origins when credentials are enabled)
+cors_origins_env = os.environ.get("KCI_CORS_ORIGINS", "")
+cors_origins = [o.strip() for o in cors_origins_env.split(",") if o.strip()]
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
+    allow_origins=cors_origins if cors_origins else ["*"],
+    allow_credentials=bool(cors_origins),
     allow_methods=["*"],
     allow_headers=["*"],
 )

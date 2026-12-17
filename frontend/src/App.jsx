@@ -54,16 +54,40 @@ export default function App() {
   const [activeDefectRank, setActiveDefectRank] = useState(null);
   const [mouseCoords, setMouseCoords] = useState(null); // { realX, realY, clientX, clientY }
   const [showCoords, setShowCoords] = useState(true);
+  const [imgDims, setImgDims] = useState({ width: 0, height: 0 });
   const imgRef = useRef(null);
   const canvasContainerRef = useRef(null);
+
+  const syncImgDims = () => {
+    if (imgRef.current) {
+      setImgDims({
+        width: imgRef.current.clientWidth,
+        height: imgRef.current.clientHeight,
+      });
+    }
+  };
 
   // Check Backend Health on Mount
   useEffect(() => {
     fetch('/api/health')
-      .then(res => res.json())
+      .then(async (res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return res.json();
+      })
       .then(data => setHealthStatus(data))
       .catch(err => console.log('Backend health check warning:', err));
   }, []);
+
+  useEffect(() => {
+    window.addEventListener('resize', syncImgDims);
+    return () => window.removeEventListener('resize', syncImgDims);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (imagePreview) URL.revokeObjectURL(imagePreview);
+    };
+  }, [imagePreview]);
 
   // Handle File Upload
   const handleFileChange = (e) => {
@@ -89,7 +113,14 @@ export default function App() {
         method: 'POST',
         body: formData,
       });
-      if (!res.ok) throw new Error('Inspection request failed.');
+      if (!res.ok) {
+        let detail = `Inspection request failed (${res.status}).`;
+        try {
+          const errBody = await res.json();
+          if (errBody?.detail) detail = errBody.detail;
+        } catch (_) {}
+        throw new Error(detail);
+      }
       const data = await res.json();
       setInspectionResult(data);
     } catch (err) {
@@ -108,12 +139,21 @@ export default function App() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(inspectionResult),
       });
+      if (!res.ok) {
+        let detail = `Report generation failed (${res.status}).`;
+        try {
+          const errBody = await res.json();
+          if (errBody?.detail) detail = errBody.detail;
+        } catch (_) {}
+        throw new Error(detail);
+      }
       const blob = await res.blob();
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
       a.download = `inspection_report_${Date.now()}.pdf`;
       a.click();
+      setTimeout(() => window.URL.revokeObjectURL(url), 1000);
     } catch (err) {
       alert('Failed to generate PDF report: ' + err.message);
     }
@@ -162,8 +202,8 @@ export default function App() {
     const origW = inspectionResult.image_width || imgRef.current.naturalWidth || 640;
     const origH = inspectionResult.image_height || imgRef.current.naturalHeight || 640;
 
-    const dispW = imgRef.current.clientWidth;
-    const dispH = imgRef.current.clientHeight;
+    const dispW = imgDims.width || imgRef.current.clientWidth;
+    const dispH = imgDims.height || imgRef.current.clientHeight;
 
     if (!dispW || !dispH) return null;
 
@@ -281,7 +321,11 @@ export default function App() {
         <div className="header-status">
           <div className="status-pill">
             <Cpu size={14} className="text-cyan" />
-            <span>GPU: {healthStatus?.gpu_name || 'NVIDIA RTX 3050 6GB'}</span>
+            <span>
+              {healthStatus
+                ? (healthStatus.gpu_available ? `GPU: ${healthStatus.gpu_name}` : 'Compute: CPU')
+                : 'Compute: Offline'}
+            </span>
           </div>
           <div className="status-pill">
             <Activity size={14} />
@@ -363,6 +407,7 @@ export default function App() {
               {/* Main Image View */}
               <img 
                 ref={imgRef}
+                onLoad={syncImgDims}
                 src={
                   viewMode === 'overlay' && inspectionResult?.overlay_image_base64
                     ? `data:image/jpeg;base64,${inspectionResult.overlay_image_base64}`
@@ -472,7 +517,19 @@ export default function App() {
                 <div className="risk-score-display">
                   <div>
                     <p style={{ fontSize: '11px', color: 'var(--text-muted)' }}>DEFECT RISK SCORE</p>
-                    <div className="risk-number" style={{ color: inspectionResult.overall_risk_score > 45 ? 'var(--cs4-severe)' : 'var(--cs1-good)' }}>
+                    <div
+                      className="risk-number"
+                      style={{
+                        color:
+                          inspectionResult.overall_risk_score >= 75
+                            ? 'var(--cs4-severe)'
+                            : inspectionResult.overall_risk_score >= 45
+                              ? 'var(--cs3-poor)'
+                              : inspectionResult.overall_risk_score >= 20
+                                ? 'var(--cs2-fair)'
+                                : 'var(--cs1-good)',
+                      }}
+                    >
                       {inspectionResult.overall_risk_score}
                     </div>
                   </div>

@@ -1,10 +1,13 @@
-import io
+import os
 import cv2
 import numpy as np
 from fastapi.testclient import TestClient
 
+# Allow smoke testing endpoints when Git LFS checkpoint weights are not pulled
+os.environ.setdefault("KCI_ALLOW_UNTRAINED", "1")
+
 from backend.main import app
-from src.services.ai_narrative import generate_structural_narrative, generate_deterministic_fallback
+from src.services.ai_narrative import generate_deterministic_fallback
 
 client = TestClient(app)
 

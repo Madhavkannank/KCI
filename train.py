@@ -120,8 +120,8 @@ def apply_yaml_config(args: argparse.Namespace) -> argparse.Namespace:
         args.balanced_sampler = bool(ds_cfg.get("balanced_sampler", args.balanced_sampler))
     if not _cli_set("--masks-root"):
         args.masks_root = ds_cfg.get("masks_root", args.masks_root)
-    if not _cli_set("--ignore-index"):
-        args.ignore_index = int(ds_cfg.get("ignore_index", args.ignore_index))
+    if not _cli_set("--ignore-index") and ds_cfg.get("ignore_index") is not None:
+        args.ignore_index = int(ds_cfg["ignore_index"])
 
     if not _cli_set("--architecture"):
         args.architecture = mdl_cfg.get("architecture", args.architecture)
@@ -182,7 +182,10 @@ def _autocast_ctx(backend: str):
     if backend == "cuda":
         return torch.amp.autocast("cuda", dtype=torch.float16, enabled=True)
     if backend in ("tpu", "xla"):
-        return torch.amp.autocast(backend, dtype=torch.bfloat16, enabled=True)
+        try:
+            return torch.amp.autocast("xla" if backend == "xla" else "tpu", dtype=torch.bfloat16, enabled=True)
+        except (RuntimeError, ValueError):
+            return torch.amp.autocast("cpu", enabled=False)
     return torch.amp.autocast("cpu", enabled=False)
 
 
@@ -275,18 +278,19 @@ def train_epoch(model, dataloader, criterion, optimizer, scaler, device, backend
                 torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
                 scaler.step(optimizer)
                 scaler.update()
-            elif backend == "xla":
+            elif backend in ("xla", "tpu") and xm is not None:
                 torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
                 xm.optimizer_step(optimizer, barrier=True)
             else:
                 torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
                 optimizer.step()
             optimizer.zero_grad(set_to_none=True)
-        elif backend == "xla":
+        elif backend in ("xla", "tpu") and xm is not None:
             xm.mark_step()
 
-        total_loss += loss.item() * accum_steps
-        pbar.set_postfix({"Loss": f"{total_loss / (step + 1):.4f}"})
+        if backend not in ("xla", "tpu") or (step + 1) % accum_steps == 0 or (step + 1) == len(dataloader):
+            total_loss += loss.item() * accum_steps
+            pbar.set_postfix({"Loss": f"{total_loss / (step + 1):.4f}"})
 
     return total_loss / max(1, len(dataloader))
 
@@ -342,10 +346,9 @@ def validate(
             preds = torch.argmax(logits, dim=1)
             metrics_calc.update(preds, masks)
 
-        total_loss += loss.item()
-
-        if backend == "xla":
+        if backend in ("xla", "tpu") and xm is not None:
             xm.mark_step()
+        total_loss += loss.item()
 
     metrics = metrics_calc.compute()
     metrics["val_loss"] = total_loss / max(1, len(dataloader))
@@ -379,6 +382,8 @@ def main():
     )
     args.num_workers = min(args.num_workers, os.cpu_count() or 2)
     val_batch_size = max(1, args.batch_size // 2) if (backend == "cuda" and args.img_size >= 768) else args.batch_size
+    if num_gpus > 1:
+        val_batch_size = max(num_gpus, val_batch_size)
 
     print(f"=== Starting KCI Training (Device: {device} | Backend: {backend} | GPUs: {num_gpus}) ===")
     print(
@@ -450,6 +455,11 @@ def main():
             is_train=False,
             use_multi_label=args.multi_label,
         )
+        if len(train_ds) == 0 or len(val_ds) == 0:
+            raise RuntimeError(
+                f"DACL10k dataset in {args.masks_root} has train={len(train_ds)}, val={len(val_ds)} samples. "
+                "Provide --manifest or valid masks."
+            )
         train_loader = DataLoader(
             train_ds,
             batch_size=args.batch_size,
@@ -503,7 +513,7 @@ def main():
         metrics_calc = MultiLabelSegmentationMetrics(class_names=target_classes, threshold=args.threshold)
     else:
         criterion = CombinedFocalDiceLoss(num_classes=num_out_channels, ignore_index=args.ignore_index).to(device)
-        metrics_calc = SegmentationMetrics(num_classes=num_out_channels, ignore_index=args.ignore_index)
+        metrics_calc = SegmentationMetrics(num_classes=num_out_channels, ignore_index=args.ignore_index, class_names=target_classes)
 
     optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=1e-2)
     scheduler = _make_scheduler(optimizer, args.epochs, args.warmup_epochs)

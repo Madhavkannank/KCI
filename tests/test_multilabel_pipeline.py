@@ -317,7 +317,7 @@ def test_portable_paths_corrupt_retry_and_vram_guard(tmp_path: Path):
 
     # 3. VRAM guard & DataParallel prefix stripping (exec pure helper functions from train.py)
     import ast
-    train_src = Path("train.py").read_text(encoding="utf-8")
+    train_src = (Path(__file__).resolve().parent.parent / "train.py").read_text(encoding="utf-8")
     tree = ast.parse(train_src)
     ns = {"np": np, "torch": torch, "Optional": __import__("typing").Optional, "Tuple": __import__("typing").Tuple, "Dict": __import__("typing").Dict, "Any": __import__("typing").Any}
     for node in tree.body:
