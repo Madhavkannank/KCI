@@ -2,6 +2,7 @@ import os
 import sys
 import gc
 import time
+import datetime
 import shutil
 import subprocess
 import argparse
@@ -376,7 +377,7 @@ def main():
     is_ddp = world_size > 1 and local_rank >= 0 and torch.cuda.is_available()
 
     if is_ddp:
-        dist.init_process_group(backend="nccl")
+        dist.init_process_group(backend="nccl", timeout=datetime.timedelta(minutes=30))
         torch.cuda.set_device(local_rank)
         device = torch.device("cuda", local_rank)
         backend = "cuda"
