@@ -4,26 +4,39 @@ AI-assisted bridge and civil-infrastructure inspection: semantic defect segmenta
 
 ## Current Stage
 
-KCI is a research prototype in active model-development, not a production or engineering-certification system.
+KCI is a research prototype in active model development, not a production or engineering-certification system.
 
-- The existing end-to-end path includes image upload, segmentation inference, deterministic risk assessment, a PDF report endpoint, and a Vite dashboard.
-- The retained checkpoint is the earlier four-class FPN + EfficientNet-B4 model. The checked-out checkpoint file is a Git LFS pointer; retrieve the model with `git lfs pull` before expecting trained inference locally.
-- Current development has expanded the data and model pipeline to 20 component-aware, multi-label classes, added confidence-gated pseudo-labeling for a proposed second training stage, and added Colab/Kaggle training workflows.
-- The checked-in Colab and Kaggle notebooks have no saved cell execution results. No evaluated 20-class checkpoint or test-set result is present in this checkout. Treat that track as implemented training infrastructure awaiting a recorded run and evaluation.
-- Training settings are not fully reconciled: the Colab notebook introduction describes 60 epochs, while the tracked 20-class configuration specifies 25 epochs and `max_epochs_this_run: 0`. Confirm the intended run configuration before launching training.
-- The backend can load several newer checkpoint formats when present, but the only tracked checkpoint is the legacy four-class model. Without a usable trained checkpoint, the backend falls back to an untrained model; do not use that mode for inspection decisions.
+- The end-to-end path includes image upload, semantic segmentation inference, optional Stage-2 crop-level defect verification, deterministic per-region risk assessment, a PDF report endpoint, and a React + Vite dashboard.
+- **20-class SegFormer MiT-B5 (local checkpoints):** Completed Stage-1 (20 epochs, `torchrun` DDP) and Stage-2 pseudo-label continuation (epoch 8) checkpoints exist locally under `checkpoints/` (`segformer_mit_b5_20cls_best.pth` and `segformer_mit_b5_20cls_stage2_best.pth`, ~314 MB each, not tracked in Git LFS).
+- **Legacy 4-class FPN + EfficientNet-B4 (Git LFS):** `checkpoints/fpn_efficientnet_b4_res640_best.pth` is tracked via Git LFS; run `git lfs pull` to fetch it if you do not have the 20-class checkpoints locally.
+- **Stage-2 GYU-DET crop verifier (newly added):** A `ConvNeXt-Tiny` multi-label crop verifier (`src/models/verifier.py`, `train_verifier.py`, `kaggle_train_verifier.ipynb`, `src/dataset/prepare_gyu_det.py`) is implemented to filter false-positive regions for six high-impact classes (`Crack`, `Spalling`, `Wetspot`, `Rockpocket`, `ExposedRebars`, `Cavity`). The backend loads it automatically when `checkpoints/gyu_det_verifier_best.pth` (or `KCI_VERIFIER_PATH`) is present; no trained verifier checkpoint is included in this repo yet.
+- The backend searches for checkpoints in priority order (Stage-2 SegFormer MiT-B5 → Stage-1 SegFormer MiT-B5 → UPerNet ConvNeXt-Base → 15-class models → legacy 4-class FPN). Without a usable checkpoint, it falls back to an untrained model; do not use that mode for inspection decisions.
 
 ## Implemented Components
 
-- **Segmentation:** legacy four-class FPN + EfficientNet-B4 inference, plus a generalized SegFormer and multi-label training/evaluation pipeline.
-- **Data:** Labelme/dacl10k rasterization, unified dataset preparation, class-aware sampling, and confidence-gated pseudo-label generation.
-- **Risk:** deterministic condition-state and risk calculations for legacy and expanded taxonomies. Ratings are prototype prioritization outputs, not official AASHTO ratings.
-- **Application:** FastAPI upload, health, inspection, and PDF-report endpoints; React + Vite dashboard; optional Gemini-generated narrative with an offline fallback.
-- **Training:** Colab and Kaggle notebook workflows for cloud GPU/TPU execution. Training requires external datasets, compute, and a completed run before results can be claimed.
+- **Segmentation:** 20-class multi-label SegFormer MiT-B5 (primary) and legacy 4-class FPN + EfficientNet-B4 inference, with generalized training/evaluation for SegFormer, UPerNet, and FPN.
+- **Stage-2 Verification:** Optional `ConvNeXt-Tiny` context-padded crop verifier (`src/models/verifier.py`) trained on GYU-DET to reduce false positives on candidate regions before risk scoring.
+- **Data:** Labelme/dacl10k rasterization, unified manifest preparation, class-aware sampling, confidence-gated pseudo-label generation, and GYU-DET crop manifest preparation (`src/dataset/prepare_gyu_det.py`).
+- **Risk:** Deterministic condition-state and per-region risk calculations using per-region probability-map confidence when available (`probs`), optional verifier gating, and component-overlap multipliers. Ratings are prototype prioritization outputs, not official AASHTO ratings.
+- **Application:** FastAPI upload, health (including `verifier_loaded`), narrative, and PDF-report endpoints; React + Vite dashboard; optional Gemini-generated narrative with an offline fallback.
+- **Training:** `train.py` (DDP-ready), `train_verifier.py`, `colab_train_t4.ipynb`, `kaggle_train.ipynb` (2× T4 DDP), and `kaggle_train_verifier.ipynb`.
 
-## Recorded Legacy Benchmark
+## Recorded Benchmarks
 
-The following are historical results recorded for the four-class model in the experiment documentation. They have not been independently reproduced in this environment, and the LFS model object was not downloaded here. They are validation-split results, not test-set or deployment guarantees.
+### 20-Class Multi-Label SegFormer MiT-B5 (Local Checkpoint Metadata)
+
+Validation metrics below are read directly from the metadata stored inside the local 768×768 checkpoints (not tracked in Git). These are validation-split results, not independent test-set or deployment guarantees.
+
+| Checkpoint | Epoch | Val mIoU | Mean Precision | Mean Recall | Mean F1 | Val Loss |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `segformer_mit_b5_20cls_stage2_best.pth` (Stage-2) | 8 | 42.21% | 53.95% | 61.40% | 57.27% | 0.3416 |
+| `segformer_mit_b5_20cls_best.pth` (Stage-1) | 20 | 42.07% | 53.28% | 62.49% | 57.25% | 0.3402 |
+
+Selected Stage-2 per-class IoU highlights: `PEquipment` 66.47%, `Drainage` 66.17%, `Bearing` 62.94%, `Hollowareas` 61.26%, `Graffiti` 58.30%, `EJoint` 56.61%, `ACrack` 51.18%, `Rust` 46.51%, `ExposedRebars` 43.73%, `Spalling` 41.49%, `Crack` 28.71%, `Wetspot` 24.48%, `Cavity` 17.90%, `Rockpocket` 14.77%, `WConccor` 11.52%, `Vegetation` 0.00% (no validation recall in this run).
+
+### Legacy 4-Class Benchmarks
+
+Historical results recorded for the four-class model in the experiment documentation:
 
 | Experiment | Model | Resolution | Recorded validation mIoU | Recorded per-class IoU: Crack / Rust / Spalling / ExposedRebars |
 | :--- | :--- | :--- | :--- | :--- |
@@ -31,15 +44,16 @@ The following are historical results recorded for the four-class model in the ex
 | EXP-001 | FPN + EfficientNet-B4 | 512×512 | 40.50% | 31.90% / 47.44% / 44.95% / 37.70% |
 | EXP-002 | FPN + EfficientNet-B4, non-targets collapsed to background | 512×512 | 33.10% | 26.07% / 33.15% / 35.87% / 37.30% |
 
-The source experiment records also report GPU memory and latency measurements. Those hardware-specific figures have not been remeasured as part of this status update; see [MODEL_EVALUATION.md](MODEL_EVALUATION.md) and [EXPERIMENTS.md](EXPERIMENTS.md) for the recorded details.
+See [MODEL_EVALUATION.md](MODEL_EVALUATION.md) and [EXPERIMENTS.md](EXPERIMENTS.md) for the recorded hardware-specific latency/memory details.
 
 ## Architecture Overview
 
 ```text
 Bridge image
 	-> FastAPI upload endpoint
-	-> available trained segmentation checkpoint
-	-> deterministic risk assessment
+	-> available trained segmentation checkpoint (e.g., 20-class SegFormer MiT-B5)
+	-> optional Stage-2 GYU-DET crop verifier (if checkpoint present)
+	-> deterministic risk assessment (per-region probability-map confidence)
 	-> inspection result JSON -> React dashboard
 						 |----> optional Gemini narrative
 						 `----> PDF report endpoint
@@ -50,38 +64,52 @@ The risk score is computed locally from model output. Gemini is an optional narr
 ## Project Structure
 
 ```text
-backend/                 FastAPI app, routes, and response schemas
-configs/                 Training configurations
-checkpoints/              Git LFS model checkpoint
-frontend/                 React + Vite dashboard
-src/dataset/              Dataset schemas, rasterization, preparation, pseudo-labeling
-src/models/               Segmentation models, metrics, and thresholds
-src/risk_engine/          Risk scoring and condition-state rules
-src/report/                PDF report generation
-src/services/              Optional narrative generation
-tests/                    Rasterizer, risk, backend, and multi-label tests
-train.py                   Training entry point
-colab_train_t4.ipynb       Colab/cloud training workflow
-kaggle_train.ipynb         Kaggle training workflow
+backend/                      FastAPI app, routes, and response schemas
+configs/                      Training configurations (FPN, SegFormer, UPerNet)
+checkpoints/                  Local 20-class checkpoints & LFS-tracked 4-class model
+frontend/                     React + Vite dashboard
+src/dataset/                  Dataset schemas, rasterization, prep, pseudo-labeling, GYU-DET prep
+src/models/                   Segmentation models, Stage-2 crop verifier, metrics, thresholds
+src/risk_engine/              Risk scoring and condition-state rules
+src/report/                   PDF report generation
+src/services/                 Optional narrative generation
+tests/                        Rasterizer, risk, backend, multi-label, regression, and verifier tests
+train.py                      Segmentation training entry point (DDP-ready)
+train_verifier.py             Stage-2 GYU-DET ConvNeXt-Tiny crop verifier trainer
+requirements.txt              Backend/inference dependencies
+requirements-train.txt        Additional training dependencies
+colab_train_t4.ipynb          Colab/cloud training workflow
+kaggle_train.ipynb            Kaggle 2× T4 DDP segmentation training workflow
+kaggle_train_verifier.ipynb   Kaggle GYU-DET crop verifier training workflow
 ```
 
 ## API Endpoints
 
 | Method | Endpoint | Purpose |
 | :--- | :--- | :--- |
-| GET | `/api/health` | API and checkpoint availability status |
-| POST | `/api/inspect/upload` | Run segmentation and return inspection/risk results |
+| GET | `/api/health` | API, segmentation checkpoint, and `verifier_loaded` status |
+| POST | `/api/inspect/upload` | Run segmentation (+ optional verifier) and return inspection/risk results |
 | POST | `/api/inspect/narrative` | Generate an optional narrative from inspection data |
 | POST | `/api/inspect/report` | Generate a PDF inspection report |
 
+## Environment Variables
+
+| Variable | Default | Purpose |
+| :--- | :--- | :--- |
+| `KCI_CHECKPOINT_PATH` | auto-discovered | Override the segmentation checkpoint path |
+| `KCI_VERIFIER_PATH` | `checkpoints/gyu_det_verifier_best.pth` | Override the Stage-2 crop verifier checkpoint path |
+| `KCI_MAX_UPLOAD_BYTES` | `26214400` (25 MB) | Maximum upload size |
+| `KCI_MAX_IMAGE_SIDE` | `8192` | Maximum input image side length |
+
 ## Training Pipeline
 
-| Stage | Implementation | Current evidence |
+| Stage | Implementation | Current status |
 | :--- | :--- | :--- |
-| Dataset preparation | Unified manifests and multi-label rasterization | Implemented; training data is external to this repository |
-| Supervised training | SegFormer MiT-B5, 20-class config, 768×768 input | Code and cloud notebooks are present; no saved notebook execution or evaluated checkpoint is present |
-| Pseudo-labeling | Confidence-gated masks for unlabeled bridge imagery | Generator is implemented; no completed Stage-2 run is recorded here |
-| Evaluation | Per-class metrics and threshold tuning | Training/evaluation code is present; no 20-class result is documented in this checkout |
+| Dataset preparation | Unified manifests, multi-label rasterization, GYU-DET crop prep | Implemented; training data is external to this repository |
+| Stage-1 supervised training | SegFormer MiT-B5, 20-class, 768×768, `torchrun` DDP (20 epochs) | Local checkpoint present (42.07% val mIoU) |
+| Stage-2 pseudo-labeling | Confidence-gated masks for unlabeled bridge imagery (epoch 8) | Local checkpoint present (42.21% val mIoU) |
+| Stage-2 crop verifier | `ConvNeXt-Tiny` multi-label crop verifier on GYU-DET (6 classes) | Code and `kaggle_train_verifier.ipynb` ready; awaiting trained checkpoint |
+| Evaluation | Per-class metrics and threshold tuning | Integrated in training pipelines; per-class thresholds stored in checkpoints |
 
 ## Setup
 
