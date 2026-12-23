@@ -265,7 +265,7 @@ def test_voxel51_dacl10k_ingestion(tmp_path: Path):
     manifest_path = tmp_path / "manifest.jsonl"
     count = build_unified_manifest(ds_root, manifest_path, tmp_path / "packed", dataset_filter="dacl10k", max_side=1024)
     assert count == 2  # 1 train + 1 val
-    assert (ds_root / "dacl10k_unlabeled" / "td1.jpg").exists()
+    assert (tmp_path / "packed" / "dacl10k_unlabeled" / "td1.jpg").exists()
 
     train_ds = UnifiedDefectDataset(str(manifest_path), split="train", target_classes=ALL_20_CLASSES, image_size=(64, 64), is_train=False, use_albumentations=False)
     assert len(train_ds) == 1

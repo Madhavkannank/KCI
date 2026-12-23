@@ -9,6 +9,7 @@ class DefectItem(BaseModel):
     confidence: float
     severity_weight: float
     extent_index: Optional[float] = None
+    verifier_score: Optional[float] = None
     bounding_box: Dict[str, int]
     centroid: Dict[str, float]
     risk_score: float
@@ -45,3 +46,4 @@ class HealthResponse(BaseModel):
     architecture: Optional[str] = None
     encoder_name: Optional[str] = None
     num_classes: Optional[int] = None
+    verifier_loaded: bool = False

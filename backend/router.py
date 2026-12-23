@@ -15,12 +15,15 @@ from src.dataset import TARGET_CLASSES, ALL_20_CLASSES, ALL_20_COLORS_BGR, DACL1
 from src.risk_engine.evaluator import evaluate_defect_risk
 from src.report.pdf_builder import generate_pdf_report
 from src.models.segmentor import DefectSegmentorFPN, DefectSegmentor
+from src.models.verifier import CropDefectVerifier
 from src.services.ai_narrative import generate_structural_narrative
 
 router = APIRouter()
 
 MODEL = None
 MODEL_LOAD_OK = False
+VERIFIER = None
+_VERIFIER_CHECKED = False
 _MODEL_LOCK = threading.Lock()
 MAX_UPLOAD_BYTES = int(os.environ.get("KCI_MAX_UPLOAD_BYTES", 25 * 1024 * 1024))
 MAX_IMAGE_SIDE = int(os.environ.get("KCI_MAX_IMAGE_SIDE", 8192))
@@ -274,11 +277,32 @@ def _compute_real_confidences(
     return confidences
 
 
+def load_verifier_if_available():
+    global VERIFIER, _VERIFIER_CHECKED
+    if _VERIFIER_CHECKED:
+        return VERIFIER
+    with _MODEL_LOCK:
+        if _VERIFIER_CHECKED:
+            return VERIFIER
+        env_path = os.environ.get("KCI_VERIFIER_PATH")
+        cand = Path(env_path) if env_path else Path("checkpoints/gyu_det_verifier_best.pth")
+        if cand.exists() and cand.stat().st_size > 1024:
+            try:
+                VERIFIER = CropDefectVerifier(cand, device=DEVICE)
+                print(f"[Backend] Loaded Stage-2 GYU-DET verifier from {cand}")
+            except Exception as e:
+                print(f"[Backend] Warning: Failed to load verifier {cand}: {e}")
+                VERIFIER = None
+        _VERIFIER_CHECKED = True
+        return VERIFIER
+
+
 @router.get("/health", response_model=HealthResponse)
 def health_check():
     gpu_avail = torch.cuda.is_available()
     gpu_name = torch.cuda.get_device_name(0) if gpu_avail else None
     load_model_if_needed()
+    verifier = load_verifier_if_available()
 
     return HealthResponse(
         status="online",
@@ -289,6 +313,7 @@ def health_check():
         architecture=MODEL_META.get("architecture"),
         encoder_name=MODEL_META.get("encoder_name"),
         num_classes=len(MODEL_META.get("classes", [])),
+        verifier_loaded=verifier is not None,
     )
 
 
@@ -336,7 +361,15 @@ def inspect_image(file: UploadFile = File(...)):
         pred_mask = np.argmax(probs, axis=0).astype(np.uint8)
         confidences = _compute_real_confidences(probs, pred_mask, classes, multi_label=False)
 
-    risk_result = evaluate_defect_risk(pred_mask, confidences=confidences, class_names=classes)
+    verifier = load_verifier_if_available()
+    verifier_fn = (lambda cls_name, bbox: verifier.verify(img_rgb, cls_name, bbox)) if verifier is not None else None
+    risk_result = evaluate_defect_risk(
+        pred_mask,
+        confidences=confidences,
+        class_names=classes,
+        probs=probs,
+        verifier_fn=verifier_fn,
+    )
     risk_result["ai_engineering_narrative"] = generate_structural_narrative(risk_result)
 
     overlay_bgr = draw_overlay(img_bgr, pred_mask, class_names=classes)

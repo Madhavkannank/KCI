@@ -1,6 +1,6 @@
 import numpy as np
 import cv2
-from typing import Dict, Any, List, Optional
+from typing import Dict, Any, List, Optional, Callable, Tuple
 from src.dataset import TARGET_CLASSES, CLASS_TO_IDX, ALL_20_CLASSES
 from src.risk_engine.rules import (
     SEVERITY_WEIGHTS,
@@ -18,6 +18,8 @@ def evaluate_defect_risk(
     confidences: Optional[Dict[str, float]] = None,
     min_area_pixels: int = 50,
     class_names: Optional[List[str]] = None,
+    probs: Optional[np.ndarray] = None,
+    verifier_fn: Optional[Callable[[str, Dict[str, int]], Tuple[bool, Optional[float]]]] = None,
 ) -> Dict[str, Any]:
     """
     Evaluates segmented defect mask to compute deterministic risk scores, condition state, and defect priority.
@@ -75,9 +77,9 @@ def evaluate_defect_risk(
         if pixel_count < min_area_pixels:
             continue
 
-        detected_defect_classes.add(cls_name)
-        confidence = float(confidences.get(cls_name, 0.85))
+        class_confidence = float(confidences.get(cls_name, 0.85))
         severity_weight = SEVERITY_WEIGHTS.get(cls_name, 0.20)
+        prob_ch = idx if is_multilabel else CLASS_TO_IDX.get(cls_name, idx + 1)
 
         num_labels, labels, stats, centroids = cv2.connectedComponentsWithStats(binary_mask)
 
@@ -91,12 +93,28 @@ def evaluate_defect_risk(
             w = int(stats[i, cv2.CC_STAT_WIDTH])
             h = int(stats[i, cv2.CC_STAT_HEIGHT])
             cx, cy = float(centroids[i][0]), float(centroids[i][1])
+            bbox = {"x": x, "y": y, "width": w, "height": h}
+
+            # Optional Stage-2 crop verifier (e.g. GYU-DET ConvNeXt-Tiny)
+            verifier_score = None
+            if verifier_fn is not None:
+                keep, verifier_score = verifier_fn(cls_name, bbox)
+                if not keep:
+                    continue
+
+            detected_defect_classes.add(cls_name)
+            region_slice = (labels[y:y + h, x:x + w] == i)
+
+            # Per-region confidence from probability map when available
+            if probs is not None and probs.ndim == 3 and prob_ch < probs.shape[0]:
+                confidence = float(probs[prob_ch, y:y + h, x:x + w][region_slice].mean())
+            else:
+                confidence = class_confidence
 
             # Check overlap with bridge components (Bearing, EJoint, Drainage, etc.)
             affected_component = None
             comp_mult = 1.0
             if component_masks:
-                region_slice = (labels[y:y + h, x:x + w] == i)
                 best_overlap = 0
                 for comp_name, comp_bin in component_masks.items():
                     overlap = int(np.sum(region_slice & comp_bin[y:y + h, x:x + w]))
@@ -110,18 +128,21 @@ def evaluate_defect_risk(
             extent_index = float(np.clip(confidence * np.sqrt(comp_ratio) * 1000.0, 1.0, 100.0))
             comp_risk = float(np.clip(extent_index * severity_weight * comp_mult, 0.1, 100.0))
 
-            defects.append({
+            item: Dict[str, Any] = {
                 "defect_type": cls_name,
                 "area_pixels": comp_area,
                 "area_percentage": round(comp_ratio * 100.0, 3),
                 "confidence": round(confidence, 3),
                 "severity_weight": severity_weight,
                 "extent_index": round(extent_index, 1),
-                "bounding_box": {"x": x, "y": y, "width": w, "height": h},
+                "bounding_box": bbox,
                 "centroid": {"x": round(cx, 1), "y": round(cy, 1)},
                 "risk_score": round(comp_risk, 1),
                 "affected_component": affected_component,
-            })
+            }
+            if verifier_score is not None:
+                item["verifier_score"] = round(float(verifier_score), 3)
+            defects.append(item)
 
     structural_detected = [c for c in detected_defect_classes if c not in COSMETIC_CLASSES]
     has_co_occurrence = len(structural_detected) >= 2 if is_multilabel else (len(detected_defect_classes) >= 2)
